@@ -16,7 +16,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 
 /**
- * A <code>&#92;u</code> or <code>&#92;x</code> escape must be followed by ASCII hexadecimal digits, or the text is rejected.
+ * A <code>&#92;x</code>, <code>&#92;u</code> or <code>&#92;U</code> escape must be followed by ASCII hexadecimal digits, or the text is rejected.
  */
 @RunWith(Parameterized.class)
 public class InvalidEscapeTest extends WireTestCommon {
@@ -92,5 +92,25 @@ public class InvalidEscapeTest extends WireTestCommon {
     public void truncatedEscapesAreRejected() {
         assertInvalid("a" + BS + "u12");
         assertInvalid("a" + BS + "x4");
+    }
+
+    @Test
+    public void eightDigitEscapesAreDecoded() {
+        // YAML 1.2 \UXXXXXXXX: supplementary code points become a surrogate pair
+        assertEquals("a\ud83d\ude00b", read("a" + BS + "U0001F600b"));
+        assertEquals("a\ud83d\ude00b", read("a" + BS + "U0001f600b"));
+        assertEquals("aAb", read("a" + BS + "U00000041b"));
+        assertEquals("caf\u00e9", read("caf" + BS + "U000000e9"));
+        assertEquals("\udbff\udfff", read(BS + "U0010FFFF"));
+        assertEquals("x\ud83d\ude00\ud83d\ude01y", read("x" + BS + "U0001F600" + BS + "U0001F601y"));
+    }
+
+    @Test
+    public void invalidEightDigitEscapesAreRejected() {
+        assertInvalid("a" + BS + "U0001F60Gb");
+        assertInvalid("a" + BS + "U0001F6\u06610b");
+        assertInvalid("a" + BS + "U00110000b");
+        assertInvalid("a" + BS + "UFFFFFFFFb");
+        assertInvalid("a" + BS + "U0001F6");
     }
 }

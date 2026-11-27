@@ -153,7 +153,10 @@ public class YamlWire extends YamlWireOut<YamlWire> {
      * @param targetBuffer The appendable containing characters to be unescaped.
      * @param blockQuoteChar The block quote character that determines the escaping scheme (' or ").
      * @param <ACS> An appendable that also implements CharSequence interface.
-     * @throws IORuntimeException if a <code>&#92;x</code> or <code>&#92;u</code> escape is not followed by two or four hexadecimal digits
+     * A <code>&#92;U</code> escape takes eight hexadecimal digits, and a code point above U+FFFF is decoded as a surrogate pair.
+     *
+     * @throws IORuntimeException if a <code>&#92;x</code>, <code>&#92;u</code> or <code>&#92;U</code> escape is not followed by two, four or
+     *                            eight hexadecimal digits, or a <code>&#92;U</code> escape is above U+10FFFF
      */
     private static <ACS extends Appendable & CharSequence> void unescape(@NotNull ACS targetBuffer, char blockQuoteChar) {
         int end = 0;
@@ -221,6 +224,18 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                         ch = TextWire.hexEscape(targetBuffer, i + 1, 4);
                         i += 4;
                         break;
+                    case 'U': {
+                        int cp = TextWire.codePointEscape(targetBuffer, i + 1);
+                        i += 8;
+                        if (Character.isSupplementaryCodePoint(cp)) {
+                            // ten characters of escape become at most two, so the output never overtakes the input
+                            AppendableUtil.setCharAt(targetBuffer, end++, Character.highSurrogate(cp));
+                            ch = Character.lowSurrogate(cp);
+                        } else {
+                            ch = (char) cp;
+                        }
+                        break;
+                    }
                     default:
                         ch = ch3;
                 }

@@ -191,7 +191,10 @@ public class TextWire extends YamlWireOut<TextWire> {
      *
      * @param sb A {@link CharSequence} that is also an {@link Appendable}, containing potentially escaped sequences.
      *           This sequence will be modified directly.
-     * @throws IORuntimeException if a <code>&#92;x</code> or <code>&#92;u</code> escape is not followed by two or four hexadecimal digits
+     * A <code>&#92;U</code> escape takes eight hexadecimal digits, and a code point above U+FFFF is decoded as a surrogate pair.
+     *
+     * @throws IORuntimeException if a <code>&#92;x</code>, <code>&#92;u</code> or <code>&#92;U</code> escape is not followed by two, four or
+     *                            eight hexadecimal digits, or a <code>&#92;U</code> escape is above U+10FFFF
      */
     public static <ACS extends Appendable & CharSequence> void unescape(@NotNull ACS sb) {
         int end = 0;
@@ -250,6 +253,18 @@ public class TextWire extends YamlWireOut<TextWire> {
                         ch = hexEscape(sb, i + 1, 4);
                         i += 4;
                         break;
+                    case 'U': {
+                        int cp = codePointEscape(sb, i + 1);
+                        i += 8;
+                        if (Character.isSupplementaryCodePoint(cp)) {
+                            // ten characters of escape become at most two, so the output never overtakes the input
+                            AppendableUtil.setCharAt(sb, end++, Character.highSurrogate(cp));
+                            ch = Character.lowSurrogate(cp);
+                        } else {
+                            ch = (char) cp;
+                        }
+                        break;
+                    }
                     default:
                         ch = ch3;
                 }
@@ -273,6 +288,27 @@ public class TextWire extends YamlWireOut<TextWire> {
      * @throws IORuntimeException if there are fewer than {@code digits} characters left, or one of them is not an ASCII hexadecimal digit
      */
     static char hexEscape(@NotNull CharSequence cs, int start, int digits) {
+        return (char) hexValue(cs, start, digits);
+    }
+
+    /**
+     * Decodes the eight hexadecimal digits of a <code>&#92;U</code> escape.
+     *
+     * @param cs    the text holding the escape
+     * @param start the index of the first digit
+     * @return the decoded code point, at most U+10FFFF
+     * @throws IORuntimeException if there are fewer than eight characters left, one of them is not an ASCII hexadecimal digit,
+     *                            or the value is above U+10FFFF
+     */
+    static int codePointEscape(@NotNull CharSequence cs, int start) {
+        int cp = hexValue(cs, start, 8);
+        // values of 0x80000000 and above are negative here
+        if (!Character.isValidCodePoint(cp))
+            throw new IORuntimeException("Invalid escape, 0x" + Integer.toHexString(cp) + " is above U+10FFFF at index " + start + " in " + cs);
+        return cp;
+    }
+
+    private static int hexValue(@NotNull CharSequence cs, int start, int digits) {
         if (start + digits > cs.length())
             throw new IORuntimeException("Invalid escape, expected " + digits + " hex digits at index " + start + " in " + cs);
         int value = 0;
@@ -284,7 +320,7 @@ public class TextWire extends YamlWireOut<TextWire> {
                 throw new IORuntimeException("Invalid escape, '" + c + "' is not a hex digit at index " + i + " in " + cs);
             value = value * 16 + d;
         }
-        return (char) value;
+        return value;
     }
 
     /**
