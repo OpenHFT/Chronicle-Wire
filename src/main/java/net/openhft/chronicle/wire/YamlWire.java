@@ -153,6 +153,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
      * @param targetBuffer The appendable containing characters to be unescaped.
      * @param blockQuoteChar The block quote character that determines the escaping scheme (' or ").
      * @param <ACS> An appendable that also implements CharSequence interface.
+     * @throws IORuntimeException if a <code>&#92;x</code> or <code>&#92;u</code> escape is not followed by two or four hexadecimal digits
      */
     private static <ACS extends Appendable & CharSequence> void unescape(@NotNull ACS targetBuffer, char blockQuoteChar) {
         int end = 0;
@@ -211,18 +212,14 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                         ch = 0x2029;
                         break;
                     case 'x':
-                        ch = (char)
-                                (Character.getNumericValue(targetBuffer.charAt(++i)) * 16 +
-                                        Character.getNumericValue(targetBuffer.charAt(++i)));
+                        ch = TextWire.hexEscape(targetBuffer, i + 1, 2);
+                        i += 2;
                         break;
 
                     // For Unicode escapes
                     case 'u':
-                        ch = (char)
-                                (Character.getNumericValue(targetBuffer.charAt(++i)) * 4096 +
-                                        Character.getNumericValue(targetBuffer.charAt(++i)) * 256 +
-                                        Character.getNumericValue(targetBuffer.charAt(++i)) * 16 +
-                                        Character.getNumericValue(targetBuffer.charAt(++i)));
+                        ch = TextWire.hexEscape(targetBuffer, i + 1, 4);
+                        i += 4;
                         break;
                     default:
                         ch = ch3;

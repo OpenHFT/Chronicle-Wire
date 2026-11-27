@@ -191,6 +191,7 @@ public class TextWire extends YamlWireOut<TextWire> {
      *
      * @param sb A {@link CharSequence} that is also an {@link Appendable}, containing potentially escaped sequences.
      *           This sequence will be modified directly.
+     * @throws IORuntimeException if a <code>&#92;x</code> or <code>&#92;u</code> escape is not followed by two or four hexadecimal digits
      */
     public static <ACS extends Appendable & CharSequence> void unescape(@NotNull ACS sb) {
         int end = 0;
@@ -242,16 +243,12 @@ public class TextWire extends YamlWireOut<TextWire> {
                         ch = 0x2029;
                         break;
                     case 'x':
-                        ch = (char)
-                                (Character.getNumericValue(sb.charAt(++i)) * 16 +
-                                        Character.getNumericValue(sb.charAt(++i)));
+                        ch = hexEscape(sb, i + 1, 2);
+                        i += 2;
                         break;
                     case 'u':
-                        ch = (char)
-                                (Character.getNumericValue(sb.charAt(++i)) * 4096 +
-                                        Character.getNumericValue(sb.charAt(++i)) * 256 +
-                                        Character.getNumericValue(sb.charAt(++i)) * 16 +
-                                        Character.getNumericValue(sb.charAt(++i)));
+                        ch = hexEscape(sb, i + 1, 4);
+                        i += 4;
                         break;
                     default:
                         ch = ch3;
@@ -264,6 +261,30 @@ public class TextWire extends YamlWireOut<TextWire> {
         if (length != sb.length())
             throw new IllegalStateException("Length changed from " + length + " to " + sb.length() + " for " + sb);
         AppendableUtil.setLength(sb, end);
+    }
+
+    /**
+     * Decodes the hexadecimal digits of a <code>&#92;x</code> or <code>&#92;u</code> escape.
+     *
+     * @param cs     the text holding the escape
+     * @param start  the index of the first digit
+     * @param digits the number of digits required, 2 or 4
+     * @return the decoded character
+     * @throws IORuntimeException if there are fewer than {@code digits} characters left, or one of them is not an ASCII hexadecimal digit
+     */
+    static char hexEscape(@NotNull CharSequence cs, int start, int digits) {
+        if (start + digits > cs.length())
+            throw new IORuntimeException("Invalid escape, expected " + digits + " hex digits at index " + start + " in " + cs);
+        int value = 0;
+        for (int i = start; i < start + digits; i++) {
+            char c = cs.charAt(i);
+            // Character.digit also accepts non-ASCII digits, such as full-width ones, so check the range first.
+            int d = c < 128 ? Character.digit(c, 16) : -1;
+            if (d < 0)
+                throw new IORuntimeException("Invalid escape, '" + c + "' is not a hex digit at index " + i + " in " + cs);
+            value = value * 16 + d;
+        }
+        return (char) value;
     }
 
     /**
