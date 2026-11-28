@@ -336,6 +336,8 @@ public enum WireType implements Function<Bytes<?>, Wire>, LicenceCheck {
     /**
      * Special wire type that detects either {@link #TEXT} or {@link #BINARY}
      * (including {@link #FIELDLESS_BINARY}) by inspecting the input stream.
+     * Up to 8 bytes are inspected on first use; ASCII or UTF-8 input is read as {@link #TEXT}.
+     * Using the wire before any byte is readable throws {@link IllegalStateException}.
      */
     READ_ANY {
         @NotNull

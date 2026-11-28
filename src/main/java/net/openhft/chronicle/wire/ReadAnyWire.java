@@ -14,8 +14,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.function.Supplier;
 
 /**
- * Represents a wire type that can be either {@code TextWire} or {@code BinaryWire}.
- * The specific wire type is determined dynamically based on the provided bytes.
+ * Represents a wire type that can be either {@code TextWire} or {@code BinaryWire}
+ * (with or without field names).
+ * The specific wire type is determined dynamically from the first few readable bytes,
+ * see {@link ReadAnyWireAcquisition#acquireWire()}.
  * This class provides flexibility in reading from wires that could be in either format.
  */
 public class ReadAnyWire extends AbstractAnyWire implements Wire {
@@ -85,6 +87,10 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
      * correspond to a {@code TextWire} or a {@code BinaryWire}.
      */
     static class ReadAnyWireAcquisition implements WireAcquisition {
+        /**
+         * Maximum number of bytes inspected to detect the wire format.
+         */
+        static final int SNIFF_LENGTH = 8;
         private final Bytes<?> bytes;
         WireType wireType;
         @Nullable
@@ -118,32 +124,83 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
             return () -> wireType;
         }
 
+        /**
+         * Returns the wire for the detected format, detecting it on the first call.
+         * <p>
+         * Detection looks at up to {@value #SNIFF_LENGTH} bytes from the read position, skipping a
+         * complete document header if one is present. The input is {@link WireType#TEXT} when those
+         * bytes are ASCII or valid UTF-8 (a multi-byte sequence cut off by the end of the window is
+         * accepted). Otherwise the first byte with its high bit set decides: a {@link BinaryWireCode}
+         * field code means {@link WireType#BINARY}, any other code means
+         * {@link WireType#FIELDLESS_BINARY}. Messages shorter than the window are sniffed from the
+         * bytes available. The detected type is cached for the life of this acquisition.
+         *
+         * @return the wire for the detected format, never {@code null}
+         * @throws IllegalStateException if there are no readable bytes to detect the format from
+         */
         @Override
-        @Nullable
+        @NotNull
         public Wire acquireWire() {
             if (wire != null)
                 return wire;
-            if (bytes.readRemaining() >= 8) {
-                int firstBytes = bytes.readInt(bytes.readPosition()) |
-                        bytes.readInt(bytes.readPosition() + 4);
-                firstBytes |= firstBytes >> 16;
-                firstBytes |= firstBytes >> 8;
+            final long pos = bytes.readPosition();
+            final long remaining = bytes.readRemaining();
+            if (remaining <= 0)
+                throw new IllegalStateException("READ_ANY needs at least 1 readable byte to detect the wire format");
 
-                if ((firstBytes & 0x80) == 0) {
-                    wireType = WireType.TEXT;
-                } else if (BinaryWireCode.isFieldCode(bytes.readByte(bytes.readPosition()))) {
-                    wireType = WireType.FIELDLESS_BINARY;
-                } else {
-                    wireType = WireType.BINARY;
-                }
-
-                final Wire wire = wireType.apply(bytes);
-                wire.classLookup(classLookup);
-                this.wire = wire;
-                return wire;
+            long start = pos;
+            if (remaining > 4) {
+                // skip a complete document header so the payload is sniffed, not its length
+                final int length = bytes.readInt(pos) & Wires.LENGTH_MASK;
+                if (length > 0 && length <= remaining - 4)
+                    start = pos + 4;
             }
+            final int count = (int) Math.min(SNIFF_LENGTH, pos + remaining - start);
+            wireType = detect(bytes, start, count);
 
-            return null;
+            final Wire wire = wireType.apply(bytes);
+            wire.classLookup(classLookup);
+            this.wire = wire;
+            return wire;
+        }
+
+        /**
+         * Chooses the wire type for {@code count} bytes starting at {@code start}.
+         */
+        static WireType detect(Bytes<?> bytes, long start, int count) {
+            int firstHighBit = -1;
+            int continuations = 0;
+            boolean utf8 = true;
+            for (int i = 0; i < count; i++) {
+                final int b = bytes.readUnsignedByte(start + i);
+                if (b < 0x80) {
+                    if (continuations > 0)
+                        utf8 = false;
+                    continuations = 0;
+                    continue;
+                }
+                if (firstHighBit < 0)
+                    firstHighBit = b;
+                if (continuations > 0) {
+                    if ((b & 0xC0) == 0x80)
+                        continuations--;
+                    else
+                        utf8 = false;
+                } else if (b >= 0xC2 && b <= 0xDF) {
+                    continuations = 1;
+                } else if (b >= 0xE0 && b <= 0xEF) {
+                    continuations = 2;
+                } else if (b >= 0xF0 && b <= 0xF4) {
+                    continuations = 3;
+                } else {
+                    utf8 = false;
+                }
+            }
+            if (firstHighBit < 0 || utf8)
+                return WireType.TEXT;
+            return BinaryWireCode.isFieldCode(firstHighBit)
+                    ? WireType.BINARY
+                    : WireType.FIELDLESS_BINARY;
         }
 
         public Bytes<?> bytes() {
