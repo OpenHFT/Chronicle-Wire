@@ -6,6 +6,7 @@ package net.openhft.chronicle.wire;
 import net.openhft.chronicle.bytes.Bytes;
 import net.openhft.chronicle.bytes.BytesIn;
 import net.openhft.chronicle.bytes.BytesStore;
+import net.openhft.chronicle.core.io.IORuntimeException;
 import net.openhft.chronicle.core.pool.StringBuilderPool;
 import net.openhft.chronicle.core.scoped.ScopedResource;
 import net.openhft.chronicle.core.scoped.ScopedResourcePool;
@@ -493,6 +494,15 @@ public class YamlTokeniser {
         return popPushed();
     }
 
+    private IORuntimeException unterminatedQuote() {
+        final long start = blockStart - 1;
+        final long end = Math.min(start + 32, in.readLimit());
+        final StringBuilder text = new StringBuilder();
+        for (long i = start; i < end; i++)
+            text.append((char) in.readUnsignedByte(i));
+        return new IORuntimeException("Unterminated " + blockQuote + " quoted string starting at " + start + ": " + text);
+    }
+
     /**
      * Handles YAML flow constructs such as sequences and maps.
      * This method manages the context and the stack of tokens accordingly.
@@ -935,9 +945,10 @@ public class YamlTokeniser {
             }
             // Throw an exception if the end of input is reached without finding the closing quote.
             if (ch < 0) {
-                throw new IllegalStateException("Unterminated quotes " + in.subBytes(blockStart - 1, in.readPosition()));
+                throw unterminatedQuote();
             }
         }
+        throw unterminatedQuote();
     }
 
     /**
@@ -962,9 +973,10 @@ public class YamlTokeniser {
             }
             // Throw an exception if the end of input is reached without finding the closing quote.
             if (ch < 0) {
-                throw new IllegalStateException("Unterminated quotes " + in.subBytes(blockStart - 1, in.readPosition()));
+                throw unterminatedQuote();
             }
         }
+        throw unterminatedQuote();
     }
 
     /**

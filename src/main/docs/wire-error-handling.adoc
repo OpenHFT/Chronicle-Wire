@@ -167,6 +167,14 @@ If you have custom framing, ensure it's correct.
 * Use `DocumentContext` correctly with `try-with-resources` to ensure proper document finalisation and reading.
 * Investigate the source of potential data corruption (network issues, disk errors, bugs in writing logic).
 
+=== Unterminated Quoted Strings
+
+* **Symptoms:** `IORuntimeException: Unterminated " quoted string starting at <offset>: <text>` (or the same for `'`) when reading TEXT, YAML or JSON.
+* **Cause:** a double- or single-quoted scalar reaches the end of the input without its closing quote (TEXT and JSON also stop at a NUL byte).
+An escaped quote (`\"`) does not close a double-quoted string, so `"abc\"` is also unterminated.
+* **Solutions:** check the producer for truncated or incorrectly escaped output.
+The reader does not guess where the string was meant to end.
+
 === Class Aliasing and Polymorphism Issues
 
 * **Symptoms:** `ClassNotFoundException`, or deserialisation into a base type instead of the expected subtype.

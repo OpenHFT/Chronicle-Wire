@@ -1554,11 +1554,11 @@ public class TextWire extends YamlWireOut<TextWire> {
 
                 }
                 case '"':
-                    readText(destination, getEscapingQuotes());
+                    readText(destination, getEscapingQuotes(), '"');
                     break;
 
                 case '\'':
-                    readText(destination, getEscapingSingleQuotes());
+                    readText(destination, getEscapingSingleQuotes(), '\'');
                     break;
 
                 case '!':
@@ -1657,19 +1657,61 @@ public class TextWire extends YamlWireOut<TextWire> {
          * Helper used by {@link #textTo0(Appendable)} to read text delimited by
          * {@code quotes}. The surrounding quote is skipped, the body parsed and
          * unescaped, then any trailing padding is consumed.
+         *
+         * @throws IORuntimeException if the input ends before the closing {@code quote}
          */
-        private <ACS extends Appendable & CharSequence> void readText(@NotNull ACS destination, @NotNull StopCharTester quotes) {
+        private <ACS extends Appendable & CharSequence> void readText(@NotNull ACS destination, @NotNull StopCharTester quotes, char quote) {
             // Skip the initial quote (either ' or ")
             bytes.readSkip(1);
+            final long start = bytes.readPosition();
             // Read the content based on the character encoding being used
-            if (use8bit)
-                bytes.parse8bit(destination, quotes);  // Parse using 8-bit encoding
-            else
-                bytes.parseUtf8(destination, quotes);  // Parse using UTF-8 encoding
+            try {
+                if (use8bit)
+                    bytes.parse8bit(destination, quotes);  // Parse using 8-bit encoding
+                else
+                    bytes.parseUtf8(destination, quotes);  // Parse using UTF-8 encoding
+            } catch (UTFDataFormatRuntimeException e) {
+                // Running off the end of an unterminated string is reported as invalid UTF-8
+                if (!hasClosingQuote(start, bytes.readLimit(), quote))
+                    throw unterminatedQuote(quote, start, e);
+                throw e;
+            }
+            // The parser stops at the closing quote, a NUL or the end of the input
+            final long end = bytes.readPosition();
+            if (end <= start || bytes.readUnsignedByte(end - 1) != quote || isEscaped(start, end - 1))
+                throw unterminatedQuote(quote, start, null);
             // Unescape any escape sequences found in the content
             unescape(destination);
             // Consume any padding characters (e.g. whitespace)
             consumePadding(1);
+        }
+
+        /**
+         * @return true if the byte at {@code offset} follows an odd number of backslashes after {@code start}
+         */
+        private boolean isEscaped(long start, long offset) {
+            boolean escaped = false;
+            for (long i = offset - 1; i >= start && bytes.readUnsignedByte(i) == '\\'; i--)
+                escaped = !escaped;
+            return escaped;
+        }
+
+        private boolean hasClosingQuote(long start, long limit, char quote) {
+            for (long i = start; i < limit; i++) {
+                int ch = bytes.readUnsignedByte(i);
+                if (ch == '\\')
+                    i++;
+                else if (ch == quote || ch == 0)
+                    return ch == quote;
+            }
+            return false;
+        }
+
+        private IORuntimeException unterminatedQuote(char quote, long start, Throwable cause) {
+            final long length = Math.min(32, bytes.readLimit() - start + 1);
+            final String text = Bytes.toString(bytes, start - 1, length);
+            final String message = "Unterminated " + quote + " quoted string starting at " + (start - 1) + ": " + text;
+            return cause == null ? new IORuntimeException(message) : new IORuntimeException(message, cause);
         }
 
         protected int peekBack() {
