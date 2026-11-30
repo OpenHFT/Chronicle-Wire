@@ -6,6 +6,7 @@ package net.openhft.chronicle.wire;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 // Class to test JSON schema generation
 public class GenerateJsonSchemaMainTest extends WireTestCommon {
@@ -94,5 +95,24 @@ public class GenerateJsonSchemaMainTest extends WireTestCommon {
                 "    },\n" +
                 "  }\n" +
                 "}\n", main0);
+    }
+
+    // A @Comment containing JSON metacharacters must be escaped in the description string
+    @Test
+    public void descriptionIsEscaped() {
+        GenerateJsonSchemaMain g = new GenerateJsonSchemaMain();
+        g.generateEventSchemaFor(ICommented.class);
+        final String json = g.asJson();
+        final String expected = "\"description\": \"Use \\\"x\\\" or C:\\\\tmp\\nline2\\t\\u0001\",\n";
+        assertTrue(json, json.contains(expected));
+    }
+
+    @Comment("Use \"x\" or C:\\tmp\nline2\t\001")
+    static class CommentedDto {
+        int a;
+    }
+
+    interface ICommented {
+        void commented(CommentedDto dto);
     }
 }
