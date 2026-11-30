@@ -4,6 +4,8 @@
 package net.openhft.chronicle.wire;
 
 import net.openhft.chronicle.bytes.Bytes;
+import net.openhft.chronicle.core.io.IORuntimeException;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -38,9 +40,23 @@ public class DoubleArrayDeltaTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = WireType.class, names = {"BINARY", "TEXT", "YAML"})
+    @EnumSource(value = WireType.class, names = {"BINARY", "YAML"})
     void shortDestination(WireType type) {
         checkDelta(type, new double[]{Double.NaN, -2.5, 3.0}, new double[]{Double.NaN, -2.5});
+    }
+
+    @Test
+    void textRequiresEnoughSpaceToFinishTheSequence() {
+        Bytes<?> bytes = Bytes.allocateElasticOnHeap();
+        try {
+            Wire wire = WireType.TEXT.apply(bytes);
+            wire.write("v").arrayDelta(new double[]{Double.NaN, -2.5, 3.0}, 3);
+            double[] result = new double[2];
+            assertThrows(IORuntimeException.class, () -> wire.read("v").arrayDelta(result));
+            assertArrayEquals(new double[]{Double.NaN, -2.5}, result, 0.0);
+        } finally {
+            bytes.releaseLast();
+        }
     }
 
     @ParameterizedTest
