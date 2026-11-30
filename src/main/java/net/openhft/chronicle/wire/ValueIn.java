@@ -619,7 +619,9 @@ public interface ValueIn {
     }
 
     /**
-     * Reads an array of double values with delta compression from the wire, populating the provided array.
+     * Reads deltas relative to the first double, rounded to six decimal places by the writer.
+     * A NaN first value uses zero as the baseline for subsequent values.
+     * An infinite first value prevents recovery of later finite values.
      *
      * @param array The array of double values to be populated.
      * @return The number of double values read and populated.
@@ -628,7 +630,8 @@ public interface ValueIn {
         return sequenceWithLength(array, (in, a) -> {
             if (!in.hasNextSequenceItem() || a.length == 0)
                 return 0;
-            double a0 = a[0] = in.float64();
+            a[0] = in.float64();
+            double a0 = Double.isNaN(a[0]) ? 0.0 : a[0];
             int i = 1;
             while (in.hasNextSequenceItem() && i < a.length)
                 a[i++] = in.float64() + a0;
