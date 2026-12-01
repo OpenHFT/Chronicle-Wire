@@ -101,4 +101,18 @@ class ContextDelegationTest {
             bytes.releaseLast();
         }
     }
+
+    @Test
+    void sequenceRestoresTheLeafFlagWhenWriterThrows() {
+        Bytes<?> bytes = Bytes.allocateElasticOnHeap();
+        try {
+            ValueOut out = WireType.TEXT.apply(bytes).write("sequence");
+            out.swapLeaf(false);
+            assertThrows(IllegalStateException.class, () -> out.sequenceWithLength(0, 1,
+                    (value, length, writer) -> { throw new IllegalStateException("writer"); }));
+            assertFalse(out.swapLeaf(false));
+        } finally {
+            bytes.releaseLast();
+        }
+    }
 }

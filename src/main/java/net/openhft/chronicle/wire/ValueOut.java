@@ -722,10 +722,12 @@ public interface ValueOut {
      * @return The WireOut instance for chained calls.
      */
     default <T> WireOut sequenceWithLength(T t, int length, ObjectIntObjectConsumer<T, ValueOut> writer) {
-        boolean b = swapLeaf(true);
-        WireOut sequence = sequence(t, length, writer::accept);
-        swapLeaf(b);
-        return sequence;
+        boolean previous = swapLeaf(true);
+        try {
+            return sequence(t, length, writer::accept);
+        } finally {
+            swapLeaf(previous);
+        }
     }
 
     /**
