@@ -13,16 +13,33 @@ import java.time.Duration;
  */
 public class NanoDurationLongConverter implements LongConverter {
 
+    static long parseUnits(CharSequence text, int nanosPerUnit, String unit) {
+        Duration duration = Duration.parse(text);
+        long seconds = duration.getSeconds();
+        long fraction = duration.getNano() / nanosPerUnit;
+        long unitsPerSecond = 1_000_000_000L / nanosPerUnit;
+        try {
+            // A negative duration stores a negative second count and a non-negative fraction.
+            // Move the multiplication towards zero so Long.MIN_VALUE can be reconstructed.
+            if (seconds < 0 && fraction > 0)
+                return Math.addExact(Math.multiplyExact(seconds + 1, unitsPerSecond), fraction - unitsPerSecond);
+            return Math.addExact(Math.multiplyExact(seconds, unitsPerSecond), fraction);
+        } catch (ArithmeticException overflow) {
+            throw new IllegalArgumentException("Duration " + text + " is out of range for " + unit, overflow);
+        }
+    }
+
     /**
      * Parse a duration in ISO-8601 format and return the equivalent value in nanoseconds.
      *
      * @param text The character sequence representing a duration in ISO-8601 format (e.g., "PT20.345S") to be parsed into total nanoseconds.
      * @return the parsed duration as a long value in nanoseconds
+     * @throws java.time.format.DateTimeParseException if the text cannot be represented as a Java duration
+     * @throws IllegalArgumentException if the duration does not fit in a long in nanoseconds
      */
     @Override
     public long parse(CharSequence text) {
-        final Duration parse = Duration.parse(text);
-        return parse.getSeconds() * 1_000_000_000L + parse.getNano();
+        return parseUnits(text, 1, "nanoseconds");
     }
 
     /**
