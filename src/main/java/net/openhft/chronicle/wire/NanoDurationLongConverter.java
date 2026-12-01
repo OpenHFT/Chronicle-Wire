@@ -6,6 +6,7 @@ package net.openhft.chronicle.wire;
 import net.openhft.chronicle.bytes.Bytes;
 
 import java.time.Duration;
+import java.util.regex.Pattern;
 
 /**
  * Implementation of {@link LongConverter} for converting durations represented as nanoseconds.
@@ -13,8 +14,22 @@ import java.time.Duration;
  */
 public class NanoDurationLongConverter implements LongConverter {
 
+    private static final boolean NEGATIVE_ZERO_PARSE_BUG = !Duration.parse("PT-0.1S").isNegative();
+    private static final Pattern NEGATIVE_ZERO_SECONDS = Pattern.compile("-0+[.,][0-9]{1,9}[sS]$");
+
+    static Duration parseDuration(CharSequence text) {
+        Duration value = Duration.parse(text);
+        // Older JDKs lose the sign of the fractional part when the seconds component is -0.
+        if (NEGATIVE_ZERO_PARSE_BUG && value.getNano() != 0 && NEGATIVE_ZERO_SECONDS.matcher(text).find()) {
+            if (text.charAt(0) == '-')
+                return value.plusNanos(2L * (1_000_000_000L - value.getNano()));
+            return value.minusNanos(2L * value.getNano());
+        }
+        return value;
+    }
+
     static long parseUnits(CharSequence text, int nanosPerUnit, String unit) {
-        Duration duration = Duration.parse(text);
+        Duration duration = parseDuration(text);
         long seconds = duration.getSeconds();
         long fraction = duration.getNano() / nanosPerUnit;
         long unitsPerSecond = 1_000_000_000L / nanosPerUnit;
