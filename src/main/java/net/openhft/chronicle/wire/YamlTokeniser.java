@@ -495,12 +495,7 @@ public class YamlTokeniser {
     }
 
     private IORuntimeException unterminatedQuote() {
-        final long start = blockStart - 1;
-        final long end = Math.min(start + 32, in.readLimit());
-        final StringBuilder text = new StringBuilder();
-        for (long i = start; i < end; i++)
-            text.append((char) in.readUnsignedByte(i));
-        return new IORuntimeException("Unterminated " + blockQuote + " quoted string starting at " + start + ": " + text);
+        return new IORuntimeException("Unterminated " + blockQuote + " quoted string starting at " + (blockStart - 1));
     }
 
     /**
