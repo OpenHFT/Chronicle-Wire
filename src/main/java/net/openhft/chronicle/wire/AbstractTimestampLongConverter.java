@@ -185,6 +185,8 @@ public abstract class AbstractTimestampLongConverter implements LongConverter {
 
     /**
      * Format the timestamp value and append it to the supplied {@link Appendable}.
+     * <p>
+     * Zero and negative values use decimal notation. Positive values use the configured time zone.
      *
      * @param text  The destination for the formatted date-time, such as a
      *              {@link StringBuilder} or {@link Bytes} instance.
