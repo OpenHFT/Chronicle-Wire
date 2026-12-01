@@ -1084,7 +1084,7 @@ public class RawWire extends AbstractWire implements Wire {
         @NotNull
         @Override
         public <T> WireIn int32(@Nullable IntValue value, T t, @NotNull BiConsumer<T, IntValue> setter) {
-            if (!(value instanceof Byteable) || ((Byteable) value).maxSize() != 8) {
+            if (!(value instanceof Byteable) || ((Byteable) value).maxSize() != 4) {
                 value = new BinaryIntReference();
                 setter.accept(t, value);
             }
