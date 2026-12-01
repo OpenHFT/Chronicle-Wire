@@ -352,10 +352,14 @@ public abstract class AbstractWire implements Wire, InternalWire {
                 break;
 
             if (isNotComplete(header)) {
-                if (header != END_OF_DATA)
+                if (header != END_OF_DATA) {
                     Jvm.warn().on(getClass(), new Exception("Incomplete header found at pos: " + pos + ": " + Integer.toHexString(header) + ", overwriting"));
-                else
+                } else {
+                    // EOF opens no header. Clear only transient acquisition state; the durable
+                    // marker and write position remain unchanged for the storage owner to handle.
+                    insideHeader = false;
                     throw new WriteAfterEOFException();
+                }
                 bytes.writeVolatileInt(pos, NOT_INITIALIZED);
                 break;
             }
