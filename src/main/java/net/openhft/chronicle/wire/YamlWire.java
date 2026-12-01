@@ -150,10 +150,11 @@ public class YamlWire extends YamlWireOut<YamlWire> {
      * This method adheres to the YAML 1.2 specification for escaped characters
      * (see <a href="https://yaml.org/spec/1.2.2/#escaped-characters">YAML Spec 1.2.2</a>).
      *
+     * A <code>&#92;U</code> escape takes eight hexadecimal digits, and a code point above U+FFFF is decoded as a surrogate pair.
+     *
      * @param targetBuffer The appendable containing characters to be unescaped.
      * @param blockQuoteChar The block quote character that determines the escaping scheme (' or ").
      * @param <ACS> An appendable that also implements CharSequence interface.
-     * A <code>&#92;U</code> escape takes eight hexadecimal digits, and a code point above U+FFFF is decoded as a surrogate pair.
      *
      * @throws IORuntimeException if a <code>&#92;x</code>, <code>&#92;u</code> or <code>&#92;U</code> escape is not followed by two, four or
      *                            eight hexadecimal digits, or a <code>&#92;U</code> escape is above U+10FFFF

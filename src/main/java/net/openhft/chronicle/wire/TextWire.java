@@ -189,9 +189,10 @@ public class TextWire extends YamlWireOut<TextWire> {
      * For instance, "\\n" is converted to a newline character, "\\t" to a tab, etc.
      * This method modifies the given sequence directly and adjusts its length if needed.
      *
+     * A <code>&#92;U</code> escape takes eight hexadecimal digits, and a code point above U+FFFF is decoded as a surrogate pair.
+     *
      * @param sb A {@link CharSequence} that is also an {@link Appendable}, containing potentially escaped sequences.
      *           This sequence will be modified directly.
-     * A <code>&#92;U</code> escape takes eight hexadecimal digits, and a code point above U+FFFF is decoded as a surrogate pair.
      *
      * @throws IORuntimeException if a <code>&#92;x</code>, <code>&#92;u</code> or <code>&#92;U</code> escape is not followed by two, four or
      *                            eight hexadecimal digits, or a <code>&#92;U</code> escape is above U+10FFFF
@@ -304,20 +305,20 @@ public class TextWire extends YamlWireOut<TextWire> {
         int cp = hexValue(cs, start, 8);
         // values of 0x80000000 and above are negative here
         if (!Character.isValidCodePoint(cp))
-            throw new IORuntimeException("Invalid escape, 0x" + Integer.toHexString(cp) + " is above U+10FFFF at index " + start + " in " + cs);
+            throw new IORuntimeException("Invalid escape, 0x" + Integer.toHexString(cp) + " is above U+10FFFF at index " + start);
         return cp;
     }
 
     private static int hexValue(@NotNull CharSequence cs, int start, int digits) {
         if (start + digits > cs.length())
-            throw new IORuntimeException("Invalid escape, expected " + digits + " hex digits at index " + start + " in " + cs);
+            throw new IORuntimeException("Invalid escape, expected " + digits + " hex digits at index " + start);
         int value = 0;
         for (int i = start; i < start + digits; i++) {
             char c = cs.charAt(i);
             // Character.digit also accepts non-ASCII digits, such as full-width ones, so check the range first.
             int d = c < 128 ? Character.digit(c, 16) : -1;
             if (d < 0)
-                throw new IORuntimeException("Invalid escape, '" + c + "' is not a hex digit at index " + i + " in " + cs);
+                throw new IORuntimeException("Invalid escape, '" + c + "' is not a hex digit at index " + i);
             value = value * 16 + d;
         }
         return value;

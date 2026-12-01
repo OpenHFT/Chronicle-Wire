@@ -43,9 +43,12 @@ public class InvalidEscapeTest extends WireTestCommon {
                 ? "\"s\": \"" + quotedBody + "\""
                 : "s: \"" + quotedBody + "\"\n";
         Bytes<?> bytes = Bytes.allocateElasticOnHeap();
-        bytes.appendUtf8(doc);
-        Wire wire = wireType.apply(bytes);
-        return wire.read("s").text();
+        try {
+            bytes.appendUtf8(doc);
+            return wireType.apply(bytes).read("s").text();
+        } finally {
+            bytes.releaseLast();
+        }
     }
 
     private void assertInvalid(String quotedBody) {

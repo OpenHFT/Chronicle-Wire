@@ -20,6 +20,18 @@ We will cover:
 
 Understanding these aspects will help you build more resilient and maintainable applications with Chronicle Wire.
 
+== Reading hexadecimal escapes
+
+In TEXT, field names and quoted values decode hexadecimal escapes. An unquoted value retains its backslashes.
+For example, `path: C:\Users` and a double-quoted path use different escaping rules. In a YAML_ONLY single-quoted value a backslash is literal.
+
+`\x` requires two ASCII hexadecimal digits, `\u` four and `\U` eight. The eight-digit form accepts values through `0010FFFF`.
+A supplementary character produces a UTF-16 pair. A value in the surrogate range produces one UTF-16 code unit, as it does with a four-digit escape.
+These rules also apply to quoted CSV fields. Chronicle's JSON reader accepts the `\x` and `\U` extensions. For interchange with other JSON readers, use standard four-digit JSON escapes.
+
+Earlier versions could return altered text for malformed escapes. The reader now throws `IORuntimeException` with an index in the scalar.
+Check quoted paths and keys containing a literal backslash when upgrading. A literal backslash in a double-quoted value is written as `\\`.
+
 == Common Exceptions in Chronicle Wire and `chronicle-bytes`
 
 While Chronicle Wire itself might throw specific exceptions, many issues manifest as exceptions from the `chronicle-bytes` library it uses for low-level I/O, or as standard Java exceptions.
