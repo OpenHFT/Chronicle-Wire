@@ -139,7 +139,7 @@ public class VanillaMethodReaderBuilder implements MethodReaderBuilder {
         }
         if (history.lastSourceId() >= 0)
             msg.append(" from ").append(history.lastSourceId())
-                    .append(" at ").append(Long.toHexString(sourceIndex))
+                    .append(" at 0x").append(Long.toHexString(sourceIndex))
                     .append(" ~ ").append((int) sourceIndex);
         return msg.toString();
     }
