@@ -501,15 +501,20 @@ public class LongArrayValueBitSet extends AbstractCloseable implements Marshalla
     }
 
     /**
-     * Retrieves the index of the first bit set to {@code true} that occurs on or after the specified starting index
-     * and before the specified ending index. If no such bit exists within the specified range, it returns {@code -1}.
+     * Finds the first set bit in the inclusive range.
      *
-     * @param fromIndex The index to start checking from (inclusive).
-     * @param toIndex The index to stop checking at (exclusive).
-     * @return Index of the next set bit in the specified range, or {@code -1} if there's no set bit found.
+     * @param fromIndex first index to examine
+     * @param toIndex last index to examine
+     * @return the set bit index, or {@code -1} if the range contains no set bit
+     * @throws IndexOutOfBoundsException if either index is negative
      */
     public int nextSetBit(int fromIndex, int toIndex) {
         throwExceptionIfClosed();
+
+        if (fromIndex < 0)
+            throw new IndexOutOfBoundsException("fromIndex < 0: " + fromIndex);
+        if (toIndex < 0)
+            throw new IndexOutOfBoundsException("toIndex < 0: " + toIndex);
 
         int u = wordIndex(fromIndex);
 
@@ -521,9 +526,11 @@ public class LongArrayValueBitSet extends AbstractCloseable implements Marshalla
         long word = words.getVolatileValueAt(u) & (WORD_MASK << fromIndex);
 
         while (true) {
-            if (word != 0)
+            if (word != 0) {
                 // Use Long's numberOfTrailingZeros to quickly find the next set bit in the current word
-                return Math.toIntExact((u * BITS_PER_WORD) + Long.numberOfTrailingZeros(word));
+                int bit = Math.toIntExact(u * BITS_PER_WORD + Long.numberOfTrailingZeros(word));
+                return bit <= toIndex ? bit : -1;
+            }
             if (++u == getWordsInUse())
                 return -1;
             if (u * BITS_PER_WORD > toIndex)
