@@ -60,4 +60,27 @@ class QuoteBoundaryDiagnosticsTest {
             }
         }
     }
+
+    @Test
+    void jsonSingleQuotedValuesRequireTheirClosingQuote() {
+        Bytes<?> data = Bytes.from("\"s\": 'private-value");
+        try {
+            IORuntimeException e = assertThrows(IORuntimeException.class,
+                    () -> WireType.JSON.apply(data).read("s").text());
+            assertEquals("Unterminated ' quoted string starting at 5", e.getMessage());
+        } finally {
+            data.releaseLast();
+        }
+    }
+
+    @Test
+    void incompleteUtf8WithAClosingQuoteKeepsItsEncodingError() {
+        Bytes<?> data = Bytes.wrapForRead(new byte[]{'s', ':', ' ', '"', (byte) 0xe2, (byte) 0x82, '"'});
+        try {
+            assertThrows(net.openhft.chronicle.bytes.UTFDataFormatRuntimeException.class,
+                    () -> WireType.TEXT.apply(data).read("s").text());
+        } finally {
+            data.releaseLast();
+        }
+    }
 }
