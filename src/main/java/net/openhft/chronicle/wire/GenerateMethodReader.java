@@ -340,7 +340,13 @@ public class GenerateMethodReader {
                 "ValueIn valueIn = wireIn.getValueIn();\n" +
                 "String lastEventName = \"\";\n" +
                 "if (wireIn.bytes().peekUnsignedByte() == BinaryWireCode.FIELD_NUMBER) {\n" +
-                "int methodId = (int) wireIn.readEventNumber();\n" +
+                "long eventNumber = wireIn.readEventNumber();\n" +
+                // An id outside the int range cannot match any @MethodId, so treat it as unknown rather than narrowing it.
+                "if (eventNumber != (int) eventNumber) {\n" +
+                "lastEventName = Long.toString(eventNumber);\n" +
+                "}\n" +
+                "else {\n" +
+                "int methodId = (int) eventNumber;\n" +
                 "switch (methodId) {\n");
 
         // Append method ID switch logic.
@@ -352,6 +358,7 @@ public class GenerateMethodReader {
                 // Comment explaining the garbage-free nature for low methodIds.
                 "lastEventName = Integer.toString(methodId);\n" +
                 "break;\n" +
+                "}\n" +
                 "}\n" +
                 "}\n" +
                 "else {\n" +
@@ -394,7 +401,13 @@ public class GenerateMethodReader {
                 "ValueIn valueIn = wireIn.getValueIn();\n" +
                 "String lastEventName = \"\";\n" +
                 "if (wireIn.bytes().peekUnsignedByte() == BinaryWireCode.FIELD_NUMBER) {\n" +
-                "int methodId = (int) wireIn.readEventNumber();\n" +
+                "long eventNumber = wireIn.readEventNumber();\n" +
+                // An id outside the int range cannot match any @MethodId, so skip it as unknown rather than narrowing it.
+                "if (eventNumber != (int) eventNumber) {\n" +
+                "valueIn.skipValue();\n" +
+                "return MethodReaderStatus.UNKNOWN;\n" +
+                "}\n" +
+                "int methodId = (int) eventNumber;\n" +
                 "switch (methodId) {\n");
 
         sourceCode.append(eventIdSwitchBlockMeta);
