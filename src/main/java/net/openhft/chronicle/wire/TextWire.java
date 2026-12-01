@@ -62,6 +62,7 @@ public class TextWire extends YamlWireOut<TextWire> {
     static final ThreadLocal<WeakReference<StopCharTester>> ESCAPED_SINGLE_QUOTES = new ThreadLocal<>();//ThreadLocal.withInitial(() -> StopCharTesters.SINGLE_QUOTES.escaping());
     static final ThreadLocal<WeakReference<StopCharTester>> ESCAPED_END_OF_TEXT = new ThreadLocal<>();// ThreadLocal.withInitial(() -> TextStopCharsTesters.END_OF_TEXT.escaping());
     static final ThreadLocal<WeakReference<StopCharsTester>> STRICT_ESCAPED_END_OF_TEXT = new ThreadLocal<>();// ThreadLocal.withInitial(() -> TextStopCharsTesters.END_OF_TEXT.escaping());
+    private static final ThreadLocal<WeakReference<StopCharsTester>> ESCAPED_END_EVENT_NAME = new ThreadLocal<>();
     static final Pattern REGX_PATTERN = Pattern.compile("\\.|\\$");
 
     // Suppliers for various stop char testers.
@@ -762,7 +763,7 @@ public class TextWire extends YamlWireOut<TextWire> {
 
     @NotNull
     protected StopCharsTester getEscapingEndEventName() {
-        StopCharsTester escaping = ThreadLocalHelper.getTL(STRICT_ESCAPED_END_OF_TEXT, END_EVENT_NAME_ESCAPING);
+        StopCharsTester escaping = ThreadLocalHelper.getTL(ESCAPED_END_EVENT_NAME, END_EVENT_NAME_ESCAPING);
 
         // Reset the stop characters tester to stop at space characters.
         escaping.isStopChar(' ', ' ');
