@@ -126,14 +126,16 @@ public interface WireCommon {
     void parent(Object parent);
 
     /**
-     * If a message is marked as NOT_COMPLETE is it still present.
+     * Controls the visibility of incomplete documents. AbstractWire hides them by default
+     * when the backing bytes use shared memory.
      *
-     * @return true if NOT_COMPLETE messages can be seen, false if they cannot.
+     * @return true to treat an incomplete document as absent
      */
     default boolean notCompleteIsNotPresent() {
         return true;
     }
 
+    /** @see #notCompleteIsNotPresent() */
     default void notCompleteIsNotPresent(boolean notCompleteArePresent) {
         throw new UnsupportedOperationException();
     }

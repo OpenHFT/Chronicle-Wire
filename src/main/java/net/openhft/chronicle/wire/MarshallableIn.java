@@ -37,6 +37,9 @@ public interface MarshallableIn {
     /**
      * Provides a {@code DocumentContext} that can be used to read data from a source. The specific
      * source and the means of reading are determined by the concrete implementation.
+     * <p>
+     * Binary wires can insert alignment padding between documents. Read the next
+     * document through this method to account for padding after the payload.
      *
      * @return A {@code DocumentContext} appropriate for reading from the underlying source.
      */
