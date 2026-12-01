@@ -681,55 +681,6 @@ public class TextWire extends YamlWireOut<TextWire> {
         }
         return false;
     }
-
-    private void readQuotedName(StringBuilder name, char quote) {
-        bytes.readSkip(1);
-        long start = bytes.readPosition();
-        try {
-            parseUntil(name, quote == '"' ? getEscapingQuotes() : getEscapingSingleQuotes());
-        } catch (UTFDataFormatRuntimeException e) {
-            throw classifyQuotedReadFailure(quote, start, e);
-        }
-        requireClosingQuote(start, quote);
-    }
-
-    private void requireClosingQuote(long start, char quote) {
-        long end = bytes.readPosition();
-        if (end <= start || bytes.readUnsignedByte(end - 1) != quote || isEscaped(start, end - 1))
-            throw new IORuntimeException(quoteDiagnostic(quote, start));
-    }
-
-    private RuntimeException classifyQuotedReadFailure(char quote, long start, UTFDataFormatRuntimeException failure) {
-        if (hasClosingQuote(start, bytes.readLimit(), quote))
-            return failure;
-        return new IORuntimeException(quoteDiagnostic(quote, start), failure);
-    }
-
-    private static String quoteDiagnostic(char quote, long start) {
-        return "Unterminated " + quote + " quoted string starting at " + (start - 1);
-    }
-
-    /**
-     * @return true if the byte at {@code offset} follows an odd number of backslashes after {@code start}
-     */
-    private boolean isEscaped(long start, long offset) {
-        boolean escaped = false;
-        for (long i = offset - 1; i >= start && bytes.readUnsignedByte(i) == '\\'; i--)
-            escaped = !escaped;
-        return escaped;
-    }
-
-    private boolean hasClosingQuote(long start, long limit, char quote) {
-        for (long i = start; i < limit; i++) {
-            int ch = bytes.readUnsignedByte(i);
-            if (ch == '\\')
-                i++;
-            else if (ch == quote || ch == 0)
-                return ch == quote;
-        }
-        return false;
-    }
-
     /**
      * Trims trailing whitespace from the end of the given StringBuilder.
      * This utility method ensures that field values are read without trailing spaces.
@@ -1255,6 +1206,54 @@ public class TextWire extends YamlWireOut<TextWire> {
         } else {
             AppendableUtil.readUTFAndAppend(bytes, sb, stopTester);
         }
+    }
+
+    private void readQuotedName(StringBuilder name, char quote) {
+        bytes.readSkip(1);
+        long start = bytes.readPosition();
+        try {
+            parseUntil(name, quote == '"' ? getEscapingQuotes() : getEscapingSingleQuotes());
+        } catch (UTFDataFormatRuntimeException e) {
+            throw classifyQuotedReadFailure(quote, start, e);
+        }
+        requireClosingQuote(start, quote);
+    }
+
+    private void requireClosingQuote(long start, char quote) {
+        long end = bytes.readPosition();
+        if (end <= start || bytes.readUnsignedByte(end - 1) != quote || isEscaped(start, end - 1))
+            throw new IORuntimeException(quoteDiagnostic(quote, start));
+    }
+
+    private RuntimeException classifyQuotedReadFailure(char quote, long start, UTFDataFormatRuntimeException failure) {
+        if (hasClosingQuote(start, bytes.readLimit(), quote))
+            return failure;
+        return new IORuntimeException(quoteDiagnostic(quote, start), failure);
+    }
+
+    private static String quoteDiagnostic(char quote, long start) {
+        return "Unterminated " + quote + " quoted string starting at " + (start - 1);
+    }
+
+    /**
+     * @return true if the byte at {@code offset} follows an odd number of backslashes after {@code start}
+     */
+    private boolean isEscaped(long start, long offset) {
+        boolean escaped = false;
+        for (long i = offset - 1; i >= start && bytes.readUnsignedByte(i) == '\\'; i--)
+            escaped = !escaped;
+        return escaped;
+    }
+
+    private boolean hasClosingQuote(long start, long limit, char quote) {
+        for (long i = start; i < limit; i++) {
+            int ch = bytes.readUnsignedByte(i);
+            if (ch == '\\')
+                i++;
+            else if (ch == quote || ch == 0)
+                return ch == quote;
+        }
+        return false;
     }
 
     /**
