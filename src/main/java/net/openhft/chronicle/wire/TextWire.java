@@ -2108,9 +2108,13 @@ public class TextWire extends YamlWireOut<TextWire> {
             switch (code) {
                 case '"':
                 case '\'':
-                    // Skip quote characters if present around a number (e.g., "123")
                     bytes.readSkip(1);
-                    break;
+                    long start = bytes.readPosition();
+                    long value = bytes.parseLong();
+                    long end = bytes.readPosition();
+                    if (end <= start || bytes.readUnsignedByte(end - 1) != code)
+                        throw new IORuntimeException("Expected closing " + (char) code + " after integer");
+                    return value;
 
                 case 't':
                 case 'T':
