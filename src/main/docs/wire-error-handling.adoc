@@ -242,10 +242,10 @@ Useful for inspecting binary data at a low level.
 Step through the Chronicle Wire API calls, and especially into your custom `readMarshallable()` / `writeMarshallable()` methods if you have them.
 Inspect the state of `Wire`, `Bytes`, and your objects.
 
-=== `Wires.GENERATE_TUPLES` (Legacy/Specific Use)
+=== Reading an unresolved DTO type
 
-In some older versions or specific contexts, setting `Wires.GENERATE_TUPLES = true;` would cause complex objects to be written as a "tuple" of their fields, which could be easier to debug in text.
-Check current documentation if this flag is still relevant or has alternatives.
+Compatible text and binary readers can construct a tuple proxy when they cannot resolve a DTO type.
+Set `-Dwire.generate.tuples=true` before Wire initialises to enable this read-side behaviour.
 
 === Isolate the Problem
 

@@ -35,15 +35,9 @@ Useful for in depth debugging of dynamic code generation.
 | When enabled, mapped file components attempt to retain file mappings which can alter cleanup on JVM exit (notably on Windows where files may remain locked).
 | `Jvm.getBoolean("mappedFile.retain")` -> `RETAIN`
 
-| `regress.tests`
-| `false`
-| Activates behaviour used by regression tests within the Chronicle test suites.
-| `Jvm.getBoolean("regress.tests")` -> `REGRESS_TESTS`
-
 | `wire.generate.tuples`
 | `false`
-| Alters serialisation of some complex `Marshallable` objects to use a tuple style representation.
-Useful for inspecting field order in text based wire formats.
+| Allows compatible text and binary readers to construct tuple proxies for unresolved DTO types.
 | `Wires.GENERATE_TUPLES`
 
 | `wire.method.prependPackage`
@@ -53,13 +47,13 @@ Useful for inspecting field order in text based wire formats.
 
 | `wire.testAsYaml`
 | `false`
-| Forces certain tests to write data in YAML instead of binary formats, making messages human readable.
-| `Wires.TEXT_AS_YAML`
+| Makes `WireType.TEXT.apply(bytes)` use the YAML wire implementation for callers of the TEXT factory.
+| `WireType.TEXT`
 
 | `wire.usePadding`
-| `true`
-| Controls alignment padding in binary wire formats. Disable with `-Dwire.usePadding=false` if message size is critical at the cost of potential performance impact.
-| `Wires.DEFAULT_USE_PADDING`
+| `false`
+| Sets the default for 4-byte document-header alignment on wires that inherit it, including `BINARY` and `BINARY_LIGHT`. The `WireType.TEXT`, `WireType.JSON` and `WireType.YAML` factories enable padding explicitly. Direct constructors and other factories may use the default.
+| `AbstractWire.DEFAULT_USE_PADDING`
 
 | `yaml.logging`
 | `false`
