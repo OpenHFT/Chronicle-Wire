@@ -81,4 +81,33 @@ public class SharedDefaultsTest {
             wire.bytes().releaseLast();
         }
     }
+
+    @Test
+    void explicitValuesLeaveDefaultContainersIntact() {
+        WireMarshaller<Fields> marshaller = WireMarshaller.of(Fields.class);
+        Fields target = sharing(marshaller.defaultValue());
+        TextWire wire = TextWire.from("numbers: [3], names: [changed], counts: {two: 2}, flags: []");
+        try {
+            marshaller.readMarshallableDTOOrder(target, wire, false);
+            assertEquals("[sample, [3], [changed], {two=2}, []]", target.snapshot());
+            assertEquals(new Fields().snapshot(), marshaller.defaultValue().snapshot());
+        } finally {
+            wire.bytes().releaseLast();
+        }
+    }
+
+    @Test
+    void nullCollectionsRestoreTheSharedDefaults() {
+        WireMarshaller<Fields> marshaller = WireMarshaller.of(Fields.class);
+        Fields target = sharing(marshaller.defaultValue());
+        TextWire wire = TextWire.from("numbers: !!null \"\", names: !!null \"\", counts: !!null \"\", flags: !!null \"\"");
+        try {
+            marshaller.readMarshallableDTOOrder(target, wire, false);
+            assertEquals(new Fields().snapshot(), target.snapshot());
+            assertEquals(new Fields().snapshot(), marshaller.defaultValue().snapshot());
+        } finally {
+            wire.bytes().releaseLast();
+        }
+    }
+
 }

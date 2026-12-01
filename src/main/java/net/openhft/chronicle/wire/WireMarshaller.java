@@ -1971,7 +1971,7 @@ public class WireMarshaller<T> {
                 return;
             }
             EnumSet coll = (EnumSet) field.get(o);
-            if (coll == null) {
+            if (coll == null || (defaults != null && o != defaults && coll == field.get(defaults))) {
                 coll = enumSetSupplier.get();
                 field.set(o, coll);
             }
@@ -2183,7 +2183,7 @@ public class WireMarshaller<T> {
                 return;
             }
             Collection coll = (Collection) field.get(o);
-            if (coll == null) {
+            if (coll == null || (defaults != null && o != defaults && coll == field.get(defaults))) {
                 coll = collectionSupplier.get();
                 field.set(o, coll);
             }
@@ -2326,7 +2326,7 @@ public class WireMarshaller<T> {
                 return;
             }
             Collection coll = (Collection) field.get(o);
-            if (coll == null) {
+            if (coll == null || (defaults != null && o != defaults && coll == field.get(defaults))) {
                 coll = collectionSupplier.get();
                 field.set(o, coll);
             }
@@ -2449,7 +2449,7 @@ public class WireMarshaller<T> {
                 return;
             }
             Map map = (Map) field.get(o);
-            if (map == null) {
+            if (map == null || (defaults != null && o != defaults && map == field.get(defaults))) {
                 map = collectionSupplier.get();
                 field.set(o, map);
             } else if (!map.isEmpty()) {
