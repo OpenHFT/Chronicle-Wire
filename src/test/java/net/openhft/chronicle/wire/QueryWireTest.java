@@ -29,6 +29,22 @@ public class QueryWireTest extends WireTestCommon {
         return new QueryWire(bytes);
     }
 
+    @Test
+    public void signedByteWritesDecimalTextAndReadsItBack() {
+        Bytes<?> encoded = allocateElasticOnHeap();
+        try {
+            QueryWire wire = new QueryWire(encoded);
+            for (int value = Byte.MIN_VALUE; value <= Byte.MAX_VALUE; value++) {
+                encoded.clear();
+                wire.write("b").int8((byte) value);
+                assertEquals("b=" + value, encoded.toString());
+                assertEquals((byte) value, wire.read("b").int8());
+            }
+        } finally {
+            encoded.releaseLast();
+        }
+    }
+
     // Test case to verify both write and read operations of the QueryWire
     @Test
     public void readWriteQuery() {
