@@ -1635,6 +1635,8 @@ public class WireMarshaller<T> {
         protected void copy(Object from, Object to) {
             final StringBuilder fromSequence = unsafeGetObject(from, offset);
             StringBuilder toSequence = unsafeGetObject(to, offset);
+            if (toSequence == fromSequence)
+                return;
 
             if (fromSequence == null) {
                 unsafePutObject(to, offset, null);
@@ -1994,6 +1996,8 @@ public class WireMarshaller<T> {
                 return;
             }
             EnumSet coll = (EnumSet) field.get(to);
+            if (coll == fromColl)
+                return;
             if (coll == null) {
                 coll = enumSetSupplier.get();
                 field.set(to, coll);
@@ -2161,6 +2165,8 @@ public class WireMarshaller<T> {
                 return;
             }
             Collection coll = (Collection) field.get(to);
+            if (coll == fromColl)
+                return;
             if (coll == null) {
                 coll = collectionSupplier.get();
                 field.set(to, coll);
@@ -2302,6 +2308,8 @@ public class WireMarshaller<T> {
                 return;
             }
             Collection coll = (Collection) field.get(to);
+            if (coll == fromColl)
+                return;
             if (coll == null) {
                 coll = collectionSupplier.get();
                 field.set(to, coll);
@@ -2423,11 +2431,11 @@ public class WireMarshaller<T> {
             }
 
             Map map = (Map) field.get(to);
+            if (map == fromMap)
+                return;
             if (map == null) {
                 map = collectionSupplier.get();
                 field.set(to, map);
-            } else if (!map.isEmpty()) {
-                map.clear();
             }
             map.clear();
             if (!fromMap.isEmpty())
