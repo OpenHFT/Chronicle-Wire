@@ -25,6 +25,7 @@ import java.util.Set;
  */
 @SuppressWarnings({"this-escape","deprecation"})
 public class YamlTokeniser {
+    private static final boolean STRICT_FLOW = net.openhft.chronicle.core.Jvm.getBoolean("wire.yaml.strictFlow");
 
     // Represents an undefined or invalid indentation
     static final int NO_INDENT = -1;
@@ -208,6 +209,8 @@ public class YamlTokeniser {
      *
      * @param minIndent The minimum indentation level to consider while tokenizing.
      * @return The next {@link YamlToken} in the tokenization sequence.
+     * @throws IORuntimeException in strict flow mode if the input ends inside a flow '{' or '[', or a flow collection is closed
+     *                            by the wrong bracket
      */
     YamlToken next0(int minIndent) {
         // Consuming any whitespace present at the start of a line
@@ -232,6 +235,8 @@ public class YamlTokeniser {
         // Processing the read character to identify the associated YAML token
         switch (ch) {
             case -1:
+                if (STRICT_FLOW)
+                    checkNoOpenFlow();
                 if (contextIndent() <= minIndent)
                     return YamlToken.NONE;
                 contextPop();
@@ -481,12 +486,15 @@ public class YamlTokeniser {
      * @param flowStartToken The token to identify the start of the flow construct.
      * @param flowEndChar The character representing the end of the flow construct.
      * @return The appropriate {@link YamlToken} after popping the context.
+     * @throws IORuntimeException if a different flow collection is still open, e.g. a '}' closing an open '['
      */
     private YamlToken flowPop(YamlToken flowStartToken, char flowEndChar) {
         int pos = pushed.size();
         while (context() != flowStartToken) {
             if (contextSize() <= 1)
                 throw new IllegalArgumentException("Unexpected '" + flowEndChar + '\'');
+            if (STRICT_FLOW && isFlowStart(topContext()))
+                throw new IORuntimeException("Expected '" + flowEndChar(topContext().token) + "' but was '" + flowEndChar + '\'');
             contextPop();
         }
         contextPop();
@@ -744,6 +752,35 @@ public class YamlTokeniser {
      */
     private int contextIndent() {
         return contexts.isEmpty() ? 0 : topContext().indent; // Return the indent of the top context.
+    }
+
+    /**
+     * @return true if the context was opened by a flow '{' or '[', which must be closed explicitly.
+     */
+    private static boolean isFlowStart(YTContext context) {
+        return context.indent == -1
+                && (context.token == YamlToken.MAPPING_START || context.token == YamlToken.SEQUENCE_START);
+    }
+
+    /**
+     * Called at the end of input: a flow '{' or '[' that is still open was never closed.
+     *
+     * @throws IORuntimeException if any flow collection is still open
+     */
+    private void checkNoOpenFlow() {
+        for (int i = contextSize() - 1; i > 0; i--) {
+            YTContext context = contexts.get(i);
+            if (isFlowStart(context))
+                throw new IORuntimeException("Unterminated '" + flowStartChar(context.token) + "' at end of input");
+        }
+    }
+
+    private static char flowStartChar(YamlToken token) {
+        return token == YamlToken.MAPPING_START ? '{' : '[';
+    }
+
+    private static char flowEndChar(YamlToken token) {
+        return token == YamlToken.MAPPING_START ? '}' : ']';
     }
 
     /**
