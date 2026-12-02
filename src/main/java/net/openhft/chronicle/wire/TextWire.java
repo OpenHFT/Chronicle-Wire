@@ -799,6 +799,8 @@ public class TextWire extends YamlWireOut<TextWire> {
      */
     @NotNull
     protected StopCharsTester getStrictEscapingEndOfText() {
+        if (FlowSequenceChecks.REJECT_EMPTY && valueIn.stack.curr().checkFlowSequenceCommas)
+            return FlowSequenceChecks.unquotedTextEnd();
         StopCharsTester escaping = ThreadLocalHelper.getTL(STRICT_ESCAPED_END_OF_TEXT, STRICT_END_OF_TEXT_ESCAPING);
         // reset it.
         escaping.isStopChar(' ', ' ');

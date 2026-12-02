@@ -3,12 +3,27 @@
  */
 package net.openhft.chronicle.wire;
 
+import java.lang.ref.WeakReference;
 import net.openhft.chronicle.bytes.BytesIn;
+import net.openhft.chronicle.bytes.StopCharsTester;
+import net.openhft.chronicle.core.threads.ThreadLocalHelper;
 import net.openhft.chronicle.core.Jvm;
 import net.openhft.chronicle.core.io.IORuntimeException;
 
 final class FlowSequenceChecks {
     static final boolean REJECT_EMPTY = Jvm.getBoolean("wire.rejectEmptySequenceElements");
+
+    private static final ThreadLocal<WeakReference<StopCharsTester>> ESCAPED = new ThreadLocal<>();
+
+    static StopCharsTester unquotedTextEnd() {
+        StopCharsTester tester = ThreadLocalHelper.getTL(ESCAPED, () -> ((StopCharsTester) (ch, next) -> {
+            if (ch == ',' && next == ',')
+                throw new IORuntimeException("Empty flow sequence element between adjacent commas");
+            return TextStopCharsTesters.STRICT_END_OF_TEXT.isStopChar(ch, next);
+        }).escaping());
+        tester.isStopChar(' ', ' ');
+        return tester;
+    }
 
     private FlowSequenceChecks() {
     }

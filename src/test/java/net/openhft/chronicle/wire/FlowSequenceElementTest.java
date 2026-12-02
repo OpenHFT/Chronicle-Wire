@@ -38,6 +38,19 @@ class FlowSequenceElementTest extends WireTestCommon {
     }
 
     @Test
+    void adjacentCommasInUnquotedTextAreScopedToTheSequence() {
+        String input = "{ items: [x,,y], next: 7 }";
+        if (Jvm.getBoolean("wire.rejectEmptySequenceElements")) {
+            assertThrows(IORuntimeException.class, () -> WireType.TEXT.fromString(Config.class, input));
+            assertThrows(IORuntimeException.class, () -> WireType.YAML_ONLY.fromString(Config.class, input));
+        } else {
+            Config config = WireType.TEXT.fromString(Config.class, input);
+            assertEquals(Arrays.asList("x,,y"), config.items);
+            assertEquals(7, config.next);
+        }
+    }
+
+    @Test
     void trailingCommaAndQuotedCommasPreserveTheNextField() {
         for (WireType type : new WireType[]{WireType.TEXT, WireType.YAML_ONLY}) {
             Config config = type.fromString(Config.class, "{ items: [\"x,,y\",], next: 7 }");
