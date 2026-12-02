@@ -162,12 +162,30 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
                 return NoDocumentContext.INSTANCE;
             WireType type = detectType(position);
             Wire tentative = newWire(type);
-            DocumentContext document = absolute ? tentative.readingDocument(position) : tentative.readingDocument();
+            DocumentContext document = absolute ? firstDocumentAt(tentative, position) : tentative.readingDocument();
             if (document.isPresent()) {
                 wire = tentative;
                 wireType = type;
             }
             return document;
+        }
+
+        private DocumentContext firstDocumentAt(Wire tentative, long position) {
+            // A provisional binary reader's absolute read widens the limit to capacity.
+            // Poll only the bytes visible to the caller until the document type is known.
+            long originalPosition = bytes.readPosition();
+            long originalLimit = bytes.readLimit();
+            bytes.readPosition(position);
+            try {
+                ReadDocumentContext document = (ReadDocumentContext) tentative.readingDocument();
+                document.closeReadLimit(originalLimit);
+                document.closeReadPosition(originalPosition);
+                return document;
+            } catch (RuntimeException | Error failure) {
+                bytes.readLimit(originalLimit);
+                bytes.readPosition(originalPosition);
+                throw failure;
+            }
         }
 
         private Wire newWire(WireType type) {
