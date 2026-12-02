@@ -22,6 +22,7 @@ import java.nio.BufferUnderflowException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Base64;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -1379,6 +1380,80 @@ public class JSONWire extends TextWire {
         @Override
         protected boolean isASeparator(int nextChar) {
             return true;
+        }
+
+        /**
+         * Consume the single-member binary object emitted by the typed JSON writer.
+         * A plain string may be literal text even when it is valid base64.
+         */
+        @Nullable
+        byte[] readBinaryWrapper() {
+            consumePadding();
+            if (peekCode() != '{')
+                return null;
+            final long start = bytes.readPosition();
+            final long startOfLine = lineStart;
+            boolean consumed = false;
+            try {
+                bytes.readSkip(1);
+                consumePadding();
+                if (peekCode() != '"')
+                    return null;
+                final StringBuilder text = new StringBuilder();
+                textTo(text);
+                if (!"@!binary".contentEquals(text))
+                    return null;
+                consumePadding();
+                if (readCode() != ':')
+                    return null;
+                consumePadding();
+                if (peekCode() != '"')
+                    return null;
+                textTo(text);
+                consumePadding();
+                if (readCode() != '}')
+                    return null;
+                final byte[] decoded;
+                try {
+                    decoded = Base64.getDecoder().decode(text.toString());
+                } catch (IllegalArgumentException e) {
+                    throw new IORuntimeException("Invalid base64 in JSON @!binary value", e);
+                }
+                consumePadding(1);
+                consumed = true;
+                return decoded;
+            } finally {
+                if (!consumed) {
+                    bytes.readPosition(start);
+                    lineStart = startOfLine;
+                }
+            }
+        }
+
+        @Override
+        public byte[] bytes(byte[] using) {
+            final byte[] decoded = readBinaryWrapper();
+            if (decoded == null)
+                return super.bytes(using);
+            if (using == null || using.length != decoded.length)
+                return decoded;
+            System.arraycopy(decoded, 0, using, 0, decoded.length);
+            return using;
+        }
+
+        @Override
+        @NotNull
+        public WireIn bytes(@NotNull ReadBytesMarshallable reader) {
+            final byte[] decoded = readBinaryWrapper();
+            if (decoded == null)
+                return super.bytes(reader);
+            final Bytes<?> payload = Bytes.wrapForRead(decoded);
+            try {
+                reader.readMarshallable(payload);
+            } finally {
+                payload.releaseLast();
+            }
+            return JSONWire.this;
         }
 
         @Override

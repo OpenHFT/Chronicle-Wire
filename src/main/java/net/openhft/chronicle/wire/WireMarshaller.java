@@ -1739,6 +1739,15 @@ public class WireMarshaller<T> {
             @NotNull Bytes<?> bytes = unsafeGetObject(o, offset);
             if (bytes == null)
                 unsafePutObject(o, offset, bytes = Bytes.allocateElasticOnHeap(128));
+            if (read instanceof JSONWire.JSONValueIn) {
+                final byte[] binary = ((JSONWire.JSONValueIn) read).readBinaryWrapper();
+                if (binary != null) {
+                    bytes.clear();
+                    bytes.write(binary);
+                    bytes.singleThreadedCheckReset();
+                    return;
+                }
+            }
             WireIn wireIn = read.wireIn();
             if (wireIn instanceof TextWire) {
                 wireIn.consumePadding();
