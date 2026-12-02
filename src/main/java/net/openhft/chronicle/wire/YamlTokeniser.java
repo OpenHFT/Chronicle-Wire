@@ -316,13 +316,14 @@ public class YamlTokeniser {
             case '&':
                 if (in.peekUnsignedByte() > ' ') {
                     readWord();
-                    return YamlToken.ANCHOR;
+                    // an anchored or aliased item opens a flow sequence entry, as TEXT and TAG do
+                    return seq(YamlToken.ANCHOR);
                 }
                 break;
             case '*':
                 if (in.peekUnsignedByte() > ' ') {
                     readWord();
-                    return YamlToken.ALIAS;
+                    return seq(YamlToken.ALIAS);
                 }
                 break;
             case '|':
