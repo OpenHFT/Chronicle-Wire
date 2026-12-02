@@ -2285,6 +2285,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                     Object o = anchorValues.get(alias);
                     if (o == null)
                         throw new IllegalStateException("Unknown alias " + alias + " with no corresponding anchor");
+                    yt.next();
                     if (o instanceof Number)
                         return ((Number) o).longValue();
                     //noinspection DataFlowIssue
@@ -2313,10 +2314,6 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             if (yt.current() == YamlToken.SEQUENCE_ENTRY)
                 yt.next();
             valueIn.skipType();
-            if (yt.current() != YamlToken.TEXT) {
-                Jvm.warn().on(getClass(), "Unable to read " + valueIn.objectBestEffort() + " as a double.");
-                return 0;
-            }
             switch (yt.current()) {
                 case ALIAS:
                     // Retrieve the actual object that an alias refers to
@@ -2324,6 +2321,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                     Object o = anchorValues.get(alias);
                     if (o == null)
                         throw new IllegalStateException("Unknown alias " + alias + " with no corresponding anchor");
+                    yt.next();
                     if (o instanceof Number)
                         return ((Number) o).doubleValue();
                     //noinspection DataFlowIssue
