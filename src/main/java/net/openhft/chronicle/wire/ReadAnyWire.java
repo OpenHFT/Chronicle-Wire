@@ -49,7 +49,6 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
 
     @Override
     public void clear() {
-        checkWire();
         bytes.clear();
     }
 
@@ -77,7 +76,6 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
     @NotNull
     @Override
     public Bytes<?> bytes() {
-        checkWire();
         return bytes;
     }
 
@@ -199,6 +197,7 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
             if (firstHighBit < 0 || utf8)
                 return WireType.TEXT;
             return BinaryWireCode.isFieldCode(firstHighBit)
+                    || firstHighBit == BinaryWireCode.EVENT_NAME || firstHighBit == BinaryWireCode.EVENT_OBJECT
                     ? WireType.BINARY
                     : WireType.FIELDLESS_BINARY;
         }

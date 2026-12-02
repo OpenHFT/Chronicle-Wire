@@ -7,6 +7,8 @@ import net.openhft.chronicle.bytes.Bytes;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -24,6 +26,74 @@ public class ReadAnyWireSniffTest extends WireTestCommon {
 
     private static WireType typeOf(Wire wire) {
         return ((ReadAnyWire) wire).underlyingType().get();
+    }
+
+    @Test
+    public void anEmptyBufferCanBeObtainedClearedAndResetBeforeDetection() {
+        Bytes<?> bytes = Bytes.allocateElasticOnHeap(64);
+        try {
+            ReadAnyWire reader = new ReadAnyWire(bytes);
+            assertSame(bytes, reader.bytes());
+            reader.clear();
+            reader.reset();
+            assertNull(typeOf(reader));
+        } finally {
+            bytes.releaseLast();
+        }
+    }
+
+    @Test
+    public void obtainingTheFirstBytesOfAFrameDoesNotSelectItsParser() {
+        Bytes<?> bytes = Bytes.allocateElasticOnHeap(256);
+        String value = repeat('x', 150);
+        try {
+            WireType.TEXT.apply(bytes).writeDocument(false, w -> w.write("trade").text(value));
+            long end = bytes.readLimit();
+            bytes.readLimit(4);
+            ReadAnyWire reader = new ReadAnyWire(bytes);
+            assertEquals(4, reader.bytes().readRemaining());
+            bytes.readLimit(end);
+            try (DocumentContext d = reader.readingDocument()) {
+                assertTrue(d.isPresent());
+                assertEquals(value, d.wire().read("trade").text());
+            }
+            assertEquals(WireType.TEXT, typeOf(reader));
+        } finally {
+            bytes.releaseLast();
+        }
+    }
+
+    @Test
+    public void aNamedBinaryEventRetainsItsWireTypeAndValue() {
+        Bytes<?> bytes = Bytes.allocateElasticOnHeap(128);
+        try {
+            WireType.BINARY.apply(bytes).writeDocument(false, w -> w.writeEventName("trade").text("abc"));
+            ReadAnyWire reader = new ReadAnyWire(bytes);
+            try (DocumentContext d = reader.readingDocument()) {
+                StringBuilder name = new StringBuilder();
+                assertEquals("abc", d.wire().readEventName(name).text());
+                assertEquals("trade", name.toString());
+            }
+            assertEquals(WireType.BINARY, typeOf(reader));
+        } finally {
+            bytes.releaseLast();
+        }
+    }
+
+    @Test
+    public void anIntegerBinaryEventRetainsItsKeyAndValue() {
+        Bytes<?> bytes = Bytes.allocateElasticOnHeap(128);
+        try {
+            WireType.BINARY.apply(bytes).writeDocument(false, w -> w.writeEvent(Integer.class, 17).text("abc"));
+            ReadAnyWire reader = new ReadAnyWire(bytes);
+            try (DocumentContext d = reader.readingDocument()) {
+                assertEquals(Integer.valueOf(17), d.wire().readEvent(Integer.class));
+                assertEquals("abc", d.wire().getValueIn().text());
+            }
+            assertEquals(WireType.BINARY, typeOf(reader));
+        } finally {
+            bytes.releaseLast();
+        }
     }
 
     @Test
