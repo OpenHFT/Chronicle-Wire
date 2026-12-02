@@ -79,6 +79,14 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
         return bytes;
     }
 
+    /** Returns the selected wire, or null while an empty input has no detected format. */
+    @Nullable
+    @Override
+    public Wire underlyingWire() {
+        ReadAnyWireAcquisition acquisition = (ReadAnyWireAcquisition) wireAcquisition;
+        return acquisition.wire == null && bytes.readRemaining() == 0 ? null : acquisition.acquireWire();
+    }
+
     @Override
     public DocumentContext readingDocument() {
         return ((ReadAnyWireAcquisition) wireAcquisition).openDocument(bytes.readPosition(), false);
