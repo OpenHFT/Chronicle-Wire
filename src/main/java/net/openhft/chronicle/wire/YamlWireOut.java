@@ -1693,6 +1693,10 @@ public abstract class YamlWireOut<T extends YamlWireOut<T>> extends AbstractWire
         /**
          * Writes a comment to the Yaml output. If a comment annotation exists,
          * specific formatting is applied. Otherwise, a standard comment format is used.
+         * <p>
+         * The comment is always written on a single line: each line break in
+         * {@code commentText} ({@code \n}, {@code \r} or {@code \r\n}) is written as a single space,
+         * so the text after it cannot be read back as data.
          *
          * @param commentText The comment text to write.
          */
@@ -1716,9 +1720,31 @@ public abstract class YamlWireOut<T extends YamlWireOut<T>> extends AbstractWire
 
             writeTwo('#', ' ');
 
-            append(commentText);
+            appendSingleLine(commentText);
             bytes.writeUnsignedByte('\n');
             sep = EMPTY_AFTER_COMMENT;
+        }
+
+        /**
+         * Appends {@code text}, writing each {@code \r}, {@code \n} or {@code \r\n} as one space.
+         */
+        private void appendSingleLine(@NotNull CharSequence text) {
+            int start = 0;
+            final int length = text.length();
+            for (int i = 0; i < length; i++) {
+                char ch = text.charAt(i);
+                if (ch != '\n' && ch != '\r')
+                    continue;
+                append(text, start, i - start);
+                bytes.writeUnsignedByte(' ');
+                if (ch == '\r' && i + 1 < length && text.charAt(i + 1) == '\n')
+                    i++;
+                start = i + 1;
+            }
+            if (start == 0)
+                append(text);
+            else
+                append(text, start, length - start);
         }
     }
 }

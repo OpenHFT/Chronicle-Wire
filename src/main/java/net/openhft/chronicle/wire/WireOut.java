@@ -127,6 +127,9 @@ public interface WireOut extends WireCommon, MarshallableOut {
     /**
      * Writes a comment to the wire. Comments may be useful for debugging
      * or providing context within the wire stream.
+     * <p>
+     * In YAML and TEXT output a comment occupies a single line: line breaks in {@code s}
+     * are written as spaces so the comment text cannot be read back as data.
      *
      * @param s The comment to be written to the stream.
      * @return This WireOut instance for method chaining.
