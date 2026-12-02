@@ -343,8 +343,8 @@ public class YamlTokeniser {
                 return YamlToken.DIRECTIVE;
             case '@':
             case '`':
-                readReserved();
-                return seq(YamlToken.RESERVED);
+                throw new UnsupportedOperationException("Reserved indicator '" + (char) ch
+                        + "' at position " + (in.readPosition() - 1) + " must be quoted");
             case '!':
                 readWord();
                 push(seq(YamlToken.TAG));
@@ -528,14 +528,6 @@ public class YamlTokeniser {
         if (flowDepth > contextSize())
             flowDepth = contextSize();
         return popPushed();
-    }
-
-    /**
-     * Placeholder method to handle reserved YAML constructs.
-     * Currently, this operation is unsupported.
-     */
-    private void readReserved() {
-        throw new UnsupportedOperationException();
     }
 
     /**
