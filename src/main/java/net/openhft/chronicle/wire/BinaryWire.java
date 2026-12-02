@@ -4563,32 +4563,34 @@ public class BinaryWire extends AbstractWire implements Wire {
             if (this.isNull())
                 return false;
             pushState();
-
-            // Get the length of the data to be read
-            long length = readLength();
-            if (length >= 0) {
-                long limit = bytes.readLimit();
-                long limit2 = bytes.readPosition() + length;
-                bytes.readLimit(limit2);
-                try {
-                    // Read the object based on its type
-                    if (useSelfDescribingMessage(object)) {
-                        if (overwrite)
-                            object.readMarshallable(BinaryWire.this);
-                        else
-                            Wires.readMarshallable(object, BinaryWire.this, false);
-                    } else {
-                        ((ReadBytesMarshallable) object).readMarshallable(BinaryWire.this.bytes);
+            try {
+                // Get the length of the data to be read
+                long length = readLength();
+                if (length >= 0) {
+                    long limit = bytes.readLimit();
+                    long limit2 = bytes.readPosition() + length;
+                    bytes.readLimit(limit2);
+                    try {
+                        // Read the object based on its type
+                        if (useSelfDescribingMessage(object)) {
+                            if (overwrite)
+                                object.readMarshallable(BinaryWire.this);
+                            else
+                                Wires.readMarshallable(object, BinaryWire.this, false);
+                        } else {
+                            ((ReadBytesMarshallable) object).readMarshallable(BinaryWire.this.bytes);
+                        }
+                    } finally {
+                        bytes.readLimit(limit);
+                        bytes.readPosition(limit2);
                     }
-                } finally {
-                    bytes.readLimit(limit);
-                    bytes.readPosition(limit2);
-                    popState();
+                } else {
+                    throw new IORuntimeException("Length unknown");
                 }
-            } else {
-                throw new IORuntimeException("Length unknown");
+                return true;
+            } finally {
+                popState();
             }
-            return true;
         }
 
         @Override
@@ -4608,24 +4610,27 @@ public class BinaryWire extends AbstractWire implements Wire {
             if (this.isNull())
                 return null;
             pushState();
-            consumePadding();
-            long length = readLength();
-            if (length >= 0) {
-                long limit = bytes.readLimit();
-                long limit2 = bytes.readPosition() + length;
-                bytes.readLimit(limit2);
-                try {
-                    strategy.readUsing(null, Jvm.uncheckedCast(object), this, BracketType.MAP);
+            try {
+                consumePadding();
+                long length = readLength();
+                if (length >= 0) {
+                    long limit = bytes.readLimit();
+                    long limit2 = bytes.readPosition() + length;
+                    bytes.readLimit(limit2);
+                    try {
+                        strategy.readUsing(null, Jvm.uncheckedCast(object), this, BracketType.MAP);
 
-                } finally {
-                    bytes.readLimit(limit);
-                    bytes.readPosition(limit2);
-                    popState();
+                    } finally {
+                        bytes.readLimit(limit);
+                        bytes.readPosition(limit2);
+                    }
+                } else {
+                    throw new IORuntimeException("Length unknown " + length);
                 }
-            } else {
-                throw new IORuntimeException("Length unknown " + length);
+                return object;
+            } finally {
+                popState();
             }
-            return object;
         }
 
         /**
