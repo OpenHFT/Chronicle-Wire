@@ -1876,6 +1876,12 @@ public class TextWire extends YamlWireOut<TextWire> {
         protected void consumeAny() {
             consumePadding();
             int code = peekCode();
+            while (code == '!') {
+                if (consumeTypePrefix())
+                    return;
+                consumePadding();
+                code = peekCode();
+            }
             switch (code) {
                 case '$': {
                     // Skip the '$' character
@@ -1909,11 +1915,6 @@ public class TextWire extends YamlWireOut<TextWire> {
                         consumeAny();
                     }
                     break;
-                case '!':
-                    // Consume a type annotation (e.g., !int)
-                    consumeType2();
-                    break;
-
                 case '"':
                 case '\'':
                 default:
@@ -1951,9 +1952,9 @@ public class TextWire extends YamlWireOut<TextWire> {
         }
 
         /**
-         * Consumes the type annotation (e.g., `!type`) in the text format.
+         * @return true when the annotation itself is the value (a type literal)
          */
-        private void consumeType2() {
+        private boolean consumeTypePrefix() {
             // Skip the '!' character which indicates the start of a type annotation
             bytes.readSkip(1);
 
@@ -1970,9 +1971,7 @@ public class TextWire extends YamlWireOut<TextWire> {
             if (peekCode() == ';')
                 bytes.readSkip(1);
 
-            // If the TYPE_STR was not matched earlier, consume any subsequent characters
-            if (!type)
-                consumeAny();
+            return type;
         }
 
         /**

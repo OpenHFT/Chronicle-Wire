@@ -1498,13 +1498,12 @@ public class YamlWire extends YamlWireOut<YamlWire> {
          */
         protected void consumeAny(int minIndent) {
             consumePadding();
+            while (yt.current() == YamlToken.TAG || yt.current() == YamlToken.SEQUENCE_ENTRY) {
+                yt.next(minIndent);
+                consumePadding();
+            }
             int indent2 = Math.max(yt.topContext().indent, minIndent);
             switch (yt.current()) {
-                case SEQUENCE_ENTRY:
-                case TAG:
-                    yt.next(minIndent);
-                    consumeAny(minIndent);
-                    break;
                 case MAPPING_START:
                     consumeMap(indent2);
                     break;
