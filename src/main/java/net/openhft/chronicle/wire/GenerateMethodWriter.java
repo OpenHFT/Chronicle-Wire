@@ -824,9 +824,14 @@ public class GenerateMethodWriter {
             final String name = longConversion != null ? longConversion.value().getName() : "";
 
             // Append appropriate value to the body based on parameter type and annotations
-            if (!name.isEmpty() && (WireType.TEXT == wireType || WireType.YAML == wireType))
-                body.append(format("_valueOut_.rawText(%s.INSTANCE.asText(%s));\n", name, p.getName()));
-            else if (p.getType().isPrimitive() || CharSequence.class.isAssignableFrom(p.getType())) {
+            if (!name.isEmpty() && (WireType.TEXT == wireType || WireType.YAML == wireType)) {
+                String out = multipleArgs ? "_v_" : "_valueOut_";
+                String text = "_converted" + j + "_";
+                body.append(format("CharSequence %s = %s.INSTANCE.asText(%s);\n", text, name, p.getName()));
+                body.append(format("if (%s.INSTANCE.allSafeChars() && %s.length() > 0) %s.rawText(%s);\n",
+                        name, text, out, text));
+                body.append(format("else %s.text(%s);\n", out, text));
+            } else if (p.getType().isPrimitive() || CharSequence.class.isAssignableFrom(p.getType())) {
                 if (longConversion != null && (p.getType() == long.class || CharSequence.class.isAssignableFrom(p.getType())))
                     body.append(format("%s.writeLong(%s.INSTANCE, %s);\n", multipleArgs ? "_v_" : "_valueOut_", longConversion.value().getName(), p.getName()));
                 else

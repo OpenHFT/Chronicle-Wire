@@ -818,6 +818,9 @@ public class WireMarshaller<T> {
      */
     static class LongConverterFieldAccess extends FieldAccess {
 
+        // Characters which have a special meaning in YAML when they start an unquoted scalar.
+        private static final String YAML_INDICATORS = "&*?%@!|>-[]{}`";
+
         // The LongConverter instance used for conversion operations.
         @NotNull
         private final LongConverter longConverter;
@@ -880,6 +883,9 @@ public class WireMarshaller<T> {
         private boolean noUnsafeChars(StringBuilder sb) {
             int index = sb.length() - 1;
             if (sb.charAt(0) == ' ' || sb.charAt(index) == ' ')
+                return false;
+            // a leading YAML indicator would be read as an anchor, alias, tag, directive, key or sequence
+            if (YAML_INDICATORS.indexOf(sb.charAt(0)) >= 0)
                 return false;
             for (int i = 0; i < sb.length(); i++) {
                 if (":'\"#,".indexOf(sb.charAt(i)) >= 0)

@@ -5,7 +5,6 @@ package net.openhft.chronicle.wire;
 
 import net.openhft.chronicle.bytes.MethodWriterInvocationHandler;
 import net.openhft.chronicle.core.Jvm;
-import net.openhft.chronicle.core.scoped.ScopedResource;
 import net.openhft.chronicle.core.util.Mocker;
 import net.openhft.chronicle.core.util.ObjectUtils;
 import org.jetbrains.annotations.NotNull;
@@ -95,31 +94,30 @@ public class TextMethodWriterInvocationHandler extends AbstractMethodWriterInvoc
     /**
      * Builds or retrieves a converter for the first parameter of {@code method}.
      * If it has a {@link LongConversion} annotation (or one annotated with it),
-     * numbers are wrapped in {@link RawText} using the stated
+     * numbers are formatted using the stated
      * {@link LongConverter}.
      *
      * @param method source of parameter annotations
      * @return argument consumer for that method
      */
     private Consumer<Object[]> buildConverter(Method method) {
-        Annotation[][] parameterAnnotations = method.getParameterAnnotations();
-
-        // If there are no annotations, return a no-operation consumer.
-        if (parameterAnnotations.length == 0)
-            return NOOP_CONSUMER;
-        for (Annotation anno : parameterAnnotations[0]) {
-            if (anno instanceof LongConversion) {
-                LongConversion longConversion = (LongConversion) anno;
-                final Class<?> value = longConversion.value();
-
-                return buildLongConverter(value);
-            }
-            LongConversion lc2 = anno.annotationType().getAnnotation(LongConversion.class);
-            if (lc2 != null) {
-                return buildLongConverter(anno.annotationType());
+        Consumer<Object[]> result = NOOP_CONSUMER;
+        Annotation[][] annotations = method.getParameterAnnotations();
+        for (int i = 0; i < annotations.length; i++) {
+            for (Annotation annotation : annotations[i]) {
+                Class<?> converter;
+                if (annotation instanceof LongConversion)
+                    converter = ((LongConversion) annotation).value();
+                else if (annotation.annotationType().isAnnotationPresent(LongConversion.class))
+                    converter = annotation.annotationType();
+                else
+                    continue;
+                Consumer<Object[]> next = buildLongConverter(converter, i);
+                result = result == NOOP_CONSUMER ? next : result.andThen(next);
+                break;
             }
         }
-        return NOOP_CONSUMER;
+        return result;
     }
 
     /**
@@ -131,11 +129,12 @@ public class TextMethodWriterInvocationHandler extends AbstractMethodWriterInvoc
      * @param value The class representing the desired LongConverter. The class should ideally have
      *              a public static field named "INSTANCE" which holds a pre-created instance of
      *              the converter. If not, a new instance is created using reflection.
-     * @return A Consumer that takes in an Object array and performs the long conversion on its first element.
+     * @param index position of the annotated argument
+     * @return a consumer that converts the selected argument.
      * @throws RuntimeException If there is an IllegalAccessException when accessing the "INSTANCE" field.
      */
     @NotNull
-    private Consumer<Object[]> buildLongConverter(Class<?> value) {
+    private Consumer<Object[]> buildLongConverter(Class<?> value, int index) {
         LongConverter lc;
         try {
             // Attempt to retrieve a pre-created INSTANCE of the converter.
@@ -149,13 +148,17 @@ public class TextMethodWriterInvocationHandler extends AbstractMethodWriterInvoc
         }
         LongConverter finalLc = lc;
         return a -> {
-            if (a[0] instanceof Number) {
-                try (ScopedResource<StringBuilder> stlSb = Wires.acquireStringBuilderScoped()) {
-                    StringBuilder sb = stlSb.get();
-                    finalLc.append(sb, ((Number) a[0]).longValue());
-                    a[0] = new RawText(sb);
-                }
-            }
+            Object argument = a[index];
+            CharSequence text;
+            if (argument instanceof Long)
+                text = finalLc.asText((Long) argument);
+            else if (argument instanceof Character)
+                text = finalLc.asText((Character) argument);
+            else if (argument instanceof Number)
+                text = finalLc.asText(((Number) argument).intValue());
+            else
+                return;
+            a[index] = finalLc.allSafeChars() && text.length() > 0 ? new RawText(text) : text.toString();
         };
     }
 }
