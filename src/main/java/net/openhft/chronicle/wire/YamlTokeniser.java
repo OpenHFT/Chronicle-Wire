@@ -836,13 +836,24 @@ public class YamlTokeniser {
                         blockEnd = pos + 1; // Mark the end position.
                         return;
                     }
-                    unreadLast(); // Move back to the '[' character.
+                    if (!isInFlow())
+                        break;
+                    unreadLast();
                     return;
                 }
                 case ']':
                 case '{':
                 case '}':
+                    if (!isInFlow())
+                        break;
+                    unreadLast();
+                    return;
                 case '#':
+                    // Within a plain scalar a comment needs preceding whitespace.
+                    if (in.peekUnsignedByte(in.readPosition() - 2) > ' ')
+                        break;
+                    unreadLast();
+                    return;
                 case '\n':
                 case '\r':
                     unreadLast();
