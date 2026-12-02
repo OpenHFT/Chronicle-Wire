@@ -1665,15 +1665,17 @@ public class JSONWire extends TextWire {
         boolean hasTypeDefinition() {
             final long readPos = bytes.readPosition();
             try {
-                // Match {"@ with any padding in between
+                // Match {"@ with any padding in between; peek so the end of input (-1) is not read past
                 consumePadding();
-                if (bytes.readChar() != '{')
+                if (bytes.peekUnsignedByte() != '{')
                     return false;
+                bytes.readSkip(1);
                 consumePadding();
-                if (bytes.readChar() != '"')
+                if (bytes.peekUnsignedByte() != '"')
                     return false;
+                bytes.readSkip(1);
                 consumePadding();
-                return bytes.readChar() == '@';
+                return bytes.peekUnsignedByte() == '@';
             } finally {
                 bytes.readPosition(readPos);
             }

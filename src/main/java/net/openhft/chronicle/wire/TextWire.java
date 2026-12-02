@@ -1614,7 +1614,7 @@ public class TextWire extends YamlWireOut<TextWire> {
 
             // Peek the previous character and revert position if it's an end character (e.g., ',', ']', '}')
             int prev = peekBack();
-            if (END_CHARS.get(prev))
+            if (prev >= 0 && END_CHARS.get(prev))
                 bytes.readSkip(-1);
             return ret;
         }
@@ -1920,7 +1920,9 @@ public class TextWire extends YamlWireOut<TextWire> {
                     // Consume any other value
                     consumeValue();
                     // Skip any trailing whitespace or padding
-                    while (peekBack() <= ' ' && bytes.readPosition() >= 0)
+                    // peekBack() returns -1 at the start of the readable window
+                    int pb;
+                    while ((pb = peekBack()) >= 0 && pb <= ' ')
                         bytes.readSkip(-1);
                     // Check for comma separator, if present skip it
                     if (peekBack() == ',') {
@@ -2942,8 +2944,8 @@ public class TextWire extends YamlWireOut<TextWire> {
             // Peek at the previous character without changing the read position.
             int ch = peekBack();
 
-            // Check if the character is one of the defined end characters.
-            if (END_CHARS.get(ch))
+            // Check if the character is one of the defined end characters; -1 means nothing precedes it.
+            if (ch >= 0 && END_CHARS.get(ch))
                 // Move the read position back by one byte.
                 bytes.readSkip(-1);
         }
