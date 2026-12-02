@@ -1270,6 +1270,14 @@ public class JSONWire extends TextWire {
             }
         }
 
+        @NotNull
+        @Override
+        public JSONWire bytes(@NotNull String type, @Nullable BytesStore<?, ?> value) {
+            if (value == null)
+                return (JSONWire) super.bytes(type, value);
+            return (JSONWire) bytes(type, value.toByteArray());
+        }
+
         @SuppressWarnings("unchecked")
         @Override
         public @NotNull <K, V> JSONWire marshallable(@Nullable Map<K, V> map, @NotNull Class<K> kClass, @NotNull Class<V> vClass, boolean leaf) throws InvalidMarshallableException {
