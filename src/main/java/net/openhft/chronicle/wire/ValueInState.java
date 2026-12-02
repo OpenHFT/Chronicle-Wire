@@ -23,6 +23,8 @@ class ValueInState {
     // A saved value for reuse
     private long savedValue;
 
+    boolean checkFlowSequenceCommas;
+
     // An array to hold unexpected values
     @NotNull
     private long[] unexpected = EMPTY_ARRAY;
@@ -35,6 +37,7 @@ class ValueInState {
         savedPosition = 0;
         unexpectedSize = 0;
         savedValue = Long.MIN_VALUE;
+        checkFlowSequenceCommas = false;
     }
 
     /**

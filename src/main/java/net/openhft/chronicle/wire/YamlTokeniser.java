@@ -371,6 +371,8 @@ public class YamlTokeniser {
                     return dontRead();
                 return flowPop(YamlToken.SEQUENCE_START, ']');
             case ',':
+                if (FlowSequenceChecks.REJECT_EMPTY && isInFlow() && context() == YamlToken.SEQUENCE_START)
+                    FlowSequenceChecks.checkAfterComma(in, in.readPosition());
                 if (flowDepth >= contextSize())
                     flowDepth = contextSize();
                 hasSequenceEntry = false;
