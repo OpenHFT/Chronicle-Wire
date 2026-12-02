@@ -1537,6 +1537,9 @@ public class JSONWire extends TextWire {
          * @throws InvalidMarshallableException If there's an issue with unmarshalling the data.
          */
         private Object parseType() throws InvalidMarshallableException {
+            final byte[] binary = readBinaryWrapper();
+            if (binary != null)
+                return BytesStore.wrap(binary);
             if (!hasTypeDefinition()) {
                 return super.object();
             } else {
@@ -1572,6 +1575,16 @@ public class JSONWire extends TextWire {
          * @throws ClassCastException If there's a type mismatch between the provided class or instance and the type definition.
          */
         private <E> E parseType(@Nullable E using, @Nullable Class<? extends E> clazz, boolean bestEffort) throws InvalidMarshallableException {
+            if (clazz == Bytes.class || clazz == BytesStore.class || clazz == byte[].class || clazz == Object.class || clazz == null) {
+                final byte[] binary = readBinaryWrapper();
+                if (binary != null) {
+                    if (clazz == byte[].class)
+                        return Jvm.uncheckedCast(binary);
+                    if (clazz == Bytes.class)
+                        return Jvm.uncheckedCast(Bytes.wrapForRead(binary));
+                    return Jvm.uncheckedCast(BytesStore.wrap(binary));
+                }
+            }
 
             Type aClass = consumeTypeLiteral(null, false);
             if (aClass != null)
