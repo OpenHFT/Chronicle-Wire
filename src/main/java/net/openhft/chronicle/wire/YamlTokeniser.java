@@ -828,6 +828,8 @@ public class YamlTokeniser {
                     return;
 
                 case '[': {
+                    if (!isInFlow())
+                        break;
                     long pos = in.readPosition();
                     // If the character before '[' is not whitespace and the next character is ']', treat it as a special token.
                     if (in.peekUnsignedByte(pos - 2) > ' ' &&
@@ -836,8 +838,6 @@ public class YamlTokeniser {
                         blockEnd = pos + 1; // Mark the end position.
                         return;
                     }
-                    if (!isInFlow())
-                        break;
                     unreadLast();
                     return;
                 }

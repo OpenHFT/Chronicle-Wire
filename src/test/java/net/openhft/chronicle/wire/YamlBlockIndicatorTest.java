@@ -39,6 +39,24 @@ class YamlBlockIndicatorTest {
     }
 
     @Test
+    void readsPastEmptyBracketsInABlockValue() {
+        assertBlock("book[]#active", "book[]#active");
+        assertBlock("price[][]/closing", "price[][]/closing");
+    }
+
+    @Test
+    void arrayTypeStillEndsAtTheNextField() {
+        Bytes<?> bytes = Bytes.from("type: !type byte[]\nrevision: 42\n");
+        try {
+            Wire wire = WireType.YAML_ONLY.apply(bytes);
+            assertEquals(byte[].class, wire.read("type").typeLiteral());
+            assertEquals(42, wire.read("revision").int32());
+        } finally {
+            bytes.releaseLast();
+        }
+    }
+
+    @Test
     void embeddedHashSurvivesInABlockValue() {
         assertBlock("http://example.test/p#section", "http://example.test/p#section");
     }
