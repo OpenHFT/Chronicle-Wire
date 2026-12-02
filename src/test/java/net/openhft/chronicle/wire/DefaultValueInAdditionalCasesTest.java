@@ -16,6 +16,69 @@ import static org.junit.Assert.*;
 public class DefaultValueInAdditionalCasesTest extends WireTestCommon {
 
     @Test
+    public void missingByteFieldUsesTheDefaultReadWindow() {
+        Bytes<?> document = Bytes.from("next: 17\n");
+        Bytes<?> defaults = Bytes.allocateElasticDirect(32);
+        Bytes<?> copy = Bytes.allocateElasticOnHeap();
+        PointerBytesStore view = new PointerBytesStore();
+        try {
+            defaults.append("xxEURyy");
+            defaults.readPosition(2);
+            defaults.readLimit(5);
+            WireKey key = defaultByteField(defaults);
+            Wire wire = WireType.TEXT.apply(document);
+            wire.read(key).bytes(copy);
+            wire.read(key).bytesSet(view);
+            assertEquals("EUR", copy.toString());
+            assertEquals(copy.readRemaining(), view.readRemaining());
+            assertEquals("EUR", view.to8bitString());
+            assertEquals(2, defaults.readPosition());
+            assertEquals(17, wire.read("next").int32());
+        } finally {
+            view.releaseLast();
+            copy.releaseLast();
+            defaults.releaseLast();
+            document.releaseLast();
+        }
+    }
+
+    @Test
+    public void consumedDefaultSuppliesAnEmptyView() {
+        Bytes<?> document = Bytes.from("next: 17\n");
+        Bytes<?> defaults = Bytes.allocateDirect(4);
+        PointerBytesStore view = new PointerBytesStore();
+        try {
+            defaults.writeInt(17);
+            Wire wire = WireType.TEXT.apply(document);
+            WireKey key = defaultByteField(defaults);
+            wire.read(key).bytesSet(view);
+            assertEquals(4, view.readRemaining());
+            defaults.readSkip(4);
+            wire.read(key).bytesSet(view);
+            assertEquals(0, view.readRemaining());
+            assertEquals(17, wire.read("next").int32());
+        } finally {
+            view.releaseLast();
+            defaults.releaseLast();
+            document.releaseLast();
+        }
+    }
+
+    private static WireKey defaultByteField(Bytes<?> defaults) {
+        return new WireKey() {
+            @Override
+            public CharSequence name() {
+                return "currency";
+            }
+
+            @Override
+            public Object defaultValue() {
+                return defaults;
+            }
+        };
+    }
+
+    @Test
     public void bytesTextAndMatchBranches() {
         TextWire tw = TextWire.from("");
         DefaultValueIn dvi = new DefaultValueIn(tw);

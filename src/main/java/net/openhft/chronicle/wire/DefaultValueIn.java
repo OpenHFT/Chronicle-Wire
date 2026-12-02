@@ -92,13 +92,11 @@ public class DefaultValueIn implements ValueIn {
     @Nullable
     @Override
     public WireIn bytesSet(@NotNull PointerBytesStore toBytes) {
-        @Nullable Object o = defaultValue;
-        if (o == null) {
+        BytesStore<?, ?> bytes = (BytesStore<?, ?>) defaultValue;
+        if (bytes == null || bytes.readRemaining() == 0)
             toBytes.set(NoBytesStore.NO_PAGE, 0);
-            return wireIn();
-        }
-        @NotNull BytesStore<?, ?> bytes = (BytesStore) o;
-        toBytes.set(bytes.addressForRead(0), bytes.realCapacity());
+        else
+            toBytes.set(bytes.addressForRead(bytes.readPosition()), bytes.readRemaining());
         return wireIn();
     }
 
