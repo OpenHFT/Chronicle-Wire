@@ -741,6 +741,8 @@ public class TextWire extends YamlWireOut<TextWire> {
 
             } else {
                 parseUntil(sb, getEscapingEndOfText());
+                // as in readField, drop whitespace between an unquoted key and its ':'
+                trimTheEnd(sb);
             }
             unescape(sb);
         } catch (BufferUnderflowException e) {
