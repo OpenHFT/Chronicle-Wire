@@ -110,12 +110,14 @@ public class YamlWire extends YamlWireOut<YamlWire> {
     /**
      * Utility method to create a new YamlWire instance by reading bytes from a specified file.
      *
-     * @param name Name of the file from which bytes are read
+     * @param name file name or {@code =} followed by inline Java text
      * @return A new YamlWire instance initialized with bytes from the specified file
      * @throws IOException If there's an error in reading the file
      */
     @NotNull
     public static YamlWire fromFile(String name) throws IOException {
+        if (name.startsWith("="))
+            return new YamlWire(Wires.bytesForInlineText(name));
         return new YamlWire(BytesUtil.readFile(name), true);
     }
 

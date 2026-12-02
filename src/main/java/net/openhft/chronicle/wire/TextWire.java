@@ -142,12 +142,14 @@ public class TextWire extends YamlWireOut<TextWire> {
     /**
      * Factory method to create a `TextWire` from a file.
      *
-     * @param filePath Name of the file.
+     * @param filePath file name or {@code =} followed by inline Java text
      * @return A new instance of `TextWire`.
      * @throws IOException if any I/O error occurs.
      */
     @NotNull
     public static TextWire fromFile(String filePath) throws IOException {
+        if (filePath.startsWith("="))
+            return new TextWire(Wires.bytesForInlineText(filePath));
         return new TextWire(BytesUtil.readFile(filePath), true);
     }
 
