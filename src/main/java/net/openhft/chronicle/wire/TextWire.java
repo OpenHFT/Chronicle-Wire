@@ -1322,6 +1322,26 @@ public class TextWire extends YamlWireOut<TextWire> {
         return Maths.toInt32(pos - lineStart);
     }
 
+    private boolean dashStartsLine() {
+        for (long pos = bytes.readPosition(); pos > Math.max(lineStart, bytes.start()); ) {
+            int ch = bytes.readUnsignedByte(--pos);
+            if (ch != ' ' && ch != '\t')
+                return false;
+        }
+        return true;
+    }
+
+    private boolean dashEndsLine() {
+        for (long pos = bytes.readPosition() + 1; pos < bytes.readLimit(); pos++) {
+            int ch = bytes.readUnsignedByte(pos);
+            if (ch == '\r' || ch == '\n')
+                return true;
+            if (ch != ' ' && ch != '\t')
+                return false;
+        }
+        return true;
+    }
+
     /**
      * Reads a typed object from the current position in the bytes stream. The type
      * of the object is determined by the bytes' content.
@@ -3139,8 +3159,17 @@ public class TextWire extends YamlWireOut<TextWire> {
                 case '!':
                     return object(reusableInstance, type);
                 case '-':
-                    if (peekCodeNext() == ' ')
-                        return readList(indentation(), null);
+                    int next = peekCodeNext();
+                    if (next == ' ' || next == '\t' || next == '\r' || next == '\n') {
+                        if (dashStartsLine())
+                            return readList(indentation(), null);
+                        if (dashEndsLine()) {
+                            readCode();
+                            return "-";
+                        }
+                        if (next == ' ')
+                            return readList(indentation(), null);
+                    }
                     return valueIn.readNumber();
                 case '[':
                     return readSequence(strategy.type());

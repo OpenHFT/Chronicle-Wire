@@ -339,8 +339,11 @@ public class YamlTokeniser {
                 }
                 break;
             case '%':
-                readDirective();
-                return YamlToken.DIRECTIVE;
+                if (indent2 == 0 && context() == YamlToken.STREAM_START) {
+                    readDirective();
+                    return YamlToken.DIRECTIVE;
+                }
+                break;
             case '@':
             case '`':
                 throw new UnsupportedOperationException("Reserved indicator '" + (char) ch
