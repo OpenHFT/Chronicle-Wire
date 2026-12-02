@@ -173,12 +173,28 @@ public class CSVWire extends TextWire {
     }
 
     /**
-     * In CSV the {@code commas} argument is ignored; this method delegates to
-     * {@link #consumePadding()}.
+     * Skips whitespace after a value and, when {@code commas > 0}, the field separator
+     * that follows it.
+     * <p>
+     * A value parser usually consumes the comma that ends an unquoted field. A number
+     * or quoted text parser can stop on a closing quote or a space ({@code "1",2} or {@code 1 ,2}),
+     * leaving the comma unread. In that case the comma is skipped here so the next
+     * column is not read as empty. If the byte just consumed was already a comma, or a
+     * line ending, no further comma is skipped, so empty columns such as {@code 1,,3}
+     * are preserved. Line endings are never consumed.
+     *
+     * @param commas the maximum number of separators to skip; at most one is skipped
      */
     @Override
     public void consumePadding(int commas) {
+        final long pos = bytes.readPosition();
+        final int prev = pos > bytes.start() ? bytes.readUnsignedByte(pos - 1) : -1;
         consumePadding();
+        if (commas > 0 && prev != ',' && prev != '\n' && prev != '\r' && prev != -1
+                && peekCode() == ',') {
+            bytes.readSkip(1);
+            consumePadding();
+        }
     }
 
     /**
@@ -341,8 +357,10 @@ public class CSVWire extends TextWire {
                         case '\r':
                         case '\n':
                         case 0:
-                        case -1:
                             return bytes.readPosition() - start - 1;
+                        case -1:
+                            // readCode() reports EOF without advancing the cursor.
+                            return bytes.readPosition() - start;
                         default:
                             // Continue scanning until an end-of-line marker is found
                             break;
