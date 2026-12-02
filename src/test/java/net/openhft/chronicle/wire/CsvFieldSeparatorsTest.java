@@ -42,6 +42,36 @@ class CsvFieldSeparatorsTest extends WireTestCommon {
     }
 
     @Test
+    void twoNumericRecordsPreserveTheFinalDigit() {
+        CSVWire wire = CSVWire.from("a,b\r\n\"1\" ,20\r\n3 ,45");
+        List<Long> values = new ArrayList<>();
+        try {
+            for (int i = 0; i < 2; i++) {
+                wire.consumePaddingStart();
+                wire.getValueIn().marshallable(w -> {
+                    values.add(w.read("a").int64());
+                    values.add(w.read("b").int64());
+                });
+            }
+            assertEquals(Arrays.asList(1L, 20L, 3L, 45L), values);
+        } finally {
+            wire.bytes().releaseLast();
+        }
+    }
+
+    @Test
+    void quotedTextPreservesTheFollowingEmptyColumn() {
+        CSVWire wire = CSVWire.from("a,b,c\n\"a,b\" ,,c\n");
+        try {
+            assertEquals("a,b", wire.getValueIn().text());
+            assertEquals("", wire.getValueIn().text());
+            assertEquals("c", wire.getValueIn().text());
+        } finally {
+            wire.bytes().releaseLast();
+        }
+    }
+
+    @Test
     void consecutiveSeparatorsKeepTheEmptyColumn() {
         CSVWire wire = CSVWire.from("a,b,c\n1,,3\n");
         try {
