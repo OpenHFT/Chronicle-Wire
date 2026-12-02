@@ -97,6 +97,46 @@ public class ReadAnyWireSniffTest extends WireTestCommon {
     }
 
     @Test
+    public void aPartialFirstDocumentCanBePolledAgainAfterMoreBytesArrive() {
+        pollFirstDocument(false);
+    }
+
+    @Test
+    public void anAbsolutePollDetectsAtTheRequestedPositionAndRestoresTheCursor() {
+        pollFirstDocument(true);
+    }
+
+    private void pollFirstDocument(boolean absolute) {
+        Bytes<?> bytes = Bytes.allocateElasticOnHeap(256);
+        try {
+            if (absolute)
+                bytes.writeLong(0);
+            long frame = bytes.writePosition();
+            String value = repeat('x', 150);
+            WireType.TEXT.apply(bytes).writeDocument(false, w -> w.write("trade").text(value));
+            long end = bytes.readLimit();
+            ReadAnyWire reader = new ReadAnyWire(bytes);
+            for (int length : new int[]{0, 1, 4, 8}) {
+                bytes.readLimit(frame + length);
+                try (DocumentContext d = absolute ? reader.readingDocument(frame) : reader.readingDocument()) {
+                    assertTrue(!d.isPresent());
+                    assertNull(typeOf(reader));
+                }
+                assertEquals(0, bytes.readPosition());
+            }
+            bytes.readLimit(end);
+            try (DocumentContext d = absolute ? reader.readingDocument(frame) : reader.readingDocument()) {
+                assertTrue(d.isPresent());
+                assertEquals(value, d.wire().read("trade").text());
+            }
+            assertEquals(WireType.TEXT, typeOf(reader));
+            assertEquals(absolute ? 0 : end, bytes.readPosition());
+        } finally {
+            bytes.releaseLast();
+        }
+    }
+
+    @Test
     public void shortTextMessageIsReadable() {
         Bytes<?> bytes = utf8("a: 1\n");
         assertEquals(5, bytes.readRemaining());

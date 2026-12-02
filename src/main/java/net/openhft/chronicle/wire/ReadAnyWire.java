@@ -79,6 +79,16 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
         return bytes;
     }
 
+    @Override
+    public DocumentContext readingDocument() {
+        return ((ReadAnyWireAcquisition) wireAcquisition).openDocument(bytes.readPosition(), false);
+    }
+
+    @Override
+    public DocumentContext readingDocument(long location) {
+        return ((ReadAnyWireAcquisition) wireAcquisition).openDocument(location, true);
+    }
+
     /**
      * Represents a mechanism to acquire the correct wire type based on provided bytes.
      * This class is responsible for dynamically determining whether the bytes
@@ -141,8 +151,35 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
         public Wire acquireWire() {
             if (wire != null)
                 return wire;
-            final long pos = bytes.readPosition();
-            final long remaining = bytes.readRemaining();
+            wireType = detectType(bytes.readPosition());
+            return wire = newWire(wireType);
+        }
+
+        private DocumentContext openDocument(long position, boolean absolute) {
+            if (wire != null)
+                return absolute ? wire.readingDocument(position) : wire.readingDocument();
+            if (position == bytes.readLimit())
+                return NoDocumentContext.INSTANCE;
+            WireType type = detectType(position);
+            Wire tentative = newWire(type);
+            DocumentContext document = absolute ? tentative.readingDocument(position) : tentative.readingDocument();
+            if (document.isPresent()) {
+                wire = tentative;
+                wireType = type;
+            }
+            return document;
+        }
+
+        private Wire newWire(WireType type) {
+            Wire selected = type.apply(bytes);
+            selected.classLookup(classLookup);
+            return selected;
+        }
+
+        private WireType detectType(long pos) {
+            if (pos < bytes.start() || pos > bytes.readLimit())
+                throw new java.nio.BufferUnderflowException();
+            final long remaining = bytes.readLimit() - pos;
             if (remaining <= 0)
                 throw new IllegalStateException("READ_ANY needs at least 1 readable byte to detect the wire format");
 
@@ -154,12 +191,7 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
                     start = pos + 4;
             }
             final int count = (int) Math.min(SNIFF_LENGTH, pos + remaining - start);
-            wireType = detect(bytes, start, count);
-
-            final Wire wire = wireType.apply(bytes);
-            wire.classLookup(classLookup);
-            this.wire = wire;
-            return wire;
+            return detect(bytes, start, count);
         }
 
         /**
