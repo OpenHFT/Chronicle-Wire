@@ -22,8 +22,25 @@ public class ConvertedTextWriterTest extends WireTestCommon {
         void code(@LongConversion(HexadecimalLongConverter.class) int code);
     }
 
+    public static class IndicatorConverter implements LongConverter {
+        static final String INDICATORS = "&*?%@!|>-[]{}`";
+        public static final IndicatorConverter INSTANCE = new IndicatorConverter();
+
+        public long parse(CharSequence text) {
+            return INDICATORS.indexOf(text.charAt(0));
+        }
+
+        public void append(StringBuilder out, long value) {
+            out.append(INDICATORS.charAt((int) value)).append('A');
+        }
+
+        public boolean allSafeChars() {
+            return false;
+        }
+    }
+
     public static class Holder extends SelfDescribingMarshallable {
-        @LongConversion(Base85LongConverter.class)
+        @LongConversion(IndicatorConverter.class)
         long code;
         int quantity;
     }
@@ -82,10 +99,26 @@ public class ConvertedTextWriterTest extends WireTestCommon {
     }
 
     @Test
+    void emptyConvertedTextIsQuotedByBothWriters() {
+        for (boolean proxy : new boolean[]{false, true}) {
+            Bytes<?> bytes = Bytes.allocateElasticOnHeap();
+            try {
+                Wire wire = WireType.TEXT.apply(bytes);
+                HexQuotes out = proxy ? proxy(wire, HexQuotes.class) : wire.methodWriter(HexQuotes.class);
+                out.code(0);
+                assertTrue(bytes.toString().contains("code: \"\"\n"), bytes::toString);
+            } finally {
+                bytes.releaseLast();
+            }
+        }
+    }
+
+    @Test
     void reflectiveFieldsKeepYamlIndicatorsAndTheFollowingQuantity() {
-        for (String value : new String[]{"&A", "*A", "?A", "%A", "@A", "- A", "!A", ">A"}) {
+        for (int i = 0; i < IndicatorConverter.INDICATORS.length(); i++) {
+            String value = IndicatorConverter.INDICATORS.charAt(i) + "A";
             Holder original = new Holder();
-            original.code = Base85LongConverter.INSTANCE.parse(value);
+            original.code = i;
             original.quantity = 17;
             for (WireType type : new WireType[]{WireType.TEXT, WireType.YAML_ONLY, WireType.JSON_ONLY}) {
                 Holder copy = type.fromString(Holder.class, type.asString(original));
