@@ -604,10 +604,10 @@ public class YamlTokeniser {
             if (ch == '\r' || ch == '\n') {
                 // Reached end of line, update buffer and handle indentation.
                 unreadLast();
-                if (withNewLines)
-                    readNewline();
                 long length = in.readPosition() - start;
                 temp.write((BytesStore<?, ?>) in, start, length);
+                if (withNewLines)
+                    appendNormalisedNewlines(temp);
 
                 readIndent();
                 int indent3 = Math.toIntExact(in.readPosition() - lineStart);
@@ -659,6 +659,32 @@ public class YamlTokeniser {
 
             in.readSkip(1); // Consume the character.
             lineStart = in.readPosition(); // Update the lineStart marker.
+        }
+    }
+
+    /**
+     * Consumes the same control characters as {@link #readNewline()}, appending them to {@code temp}
+     * with each line break ({@code "\r\n"}, {@code "\n"} or a lone {@code "\r"}) normalised to a
+     * single {@code '\n'}, as YAML 1.2 section 5.4 requires for scalar content.
+     * Other control characters are appended unchanged.
+     *
+     * @param temp the buffer receiving the literal scalar content
+     */
+    private void appendNormalisedNewlines(Bytes<?> temp) {
+        while (true) {
+            int ch = in.peekUnsignedByte();
+            if (ch < 0 || ch >= ' ')
+                break;
+
+            in.readSkip(1);
+            if (ch == '\r') {
+                if (in.peekUnsignedByte() == '\n')
+                    in.readSkip(1);
+                temp.writeUnsignedByte('\n');
+            } else {
+                temp.writeUnsignedByte(ch);
+            }
+            lineStart = in.readPosition();
         }
     }
 
