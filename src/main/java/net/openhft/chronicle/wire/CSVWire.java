@@ -296,9 +296,7 @@ public class CSVWire extends TextWire {
                     int code = peekCode();
                     if (code == '"')
                         readCode();
-                    code = peekCode();
-                    if (code == ',')
-                        readCode();
+                    consumePadding(1);
                     break;
 
                 }
@@ -312,6 +310,7 @@ public class CSVWire extends TextWire {
                     int code = peekCode();
                     if (code == '\'')
                         readCode();
+                    consumePadding(1);
                     break;
 
                 }
