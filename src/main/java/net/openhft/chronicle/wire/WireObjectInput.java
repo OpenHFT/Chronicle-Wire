@@ -38,7 +38,20 @@ class WireObjectInput implements ObjectInput {
     public int read() throws IOException {
         if (wire.bytes().readRemaining() <= 0)
             return -1;
-        return wire.getValueIn().int8() & 0xFF;
+        return readByteValue() & 0xFF;
+    }
+
+    private byte readByteValue() {
+        ValueIn in = wire.getValueIn();
+        return in.wireIn() instanceof RawWire ? in.int8() : (byte) readNarrowNumber(in, Byte.MIN_VALUE, 0xff);
+    }
+
+    // A self-describing wire can store either signed or unsigned text or numeric tokens for the same bits.
+    private static int readNarrowNumber(ValueIn in, int minimum, int maximum) {
+        int value = in.int32();
+        if (value < minimum || value > maximum)
+            throw new IllegalStateException("Value " + value + " outside " + minimum + ".." + maximum);
+        return value;
     }
 
     @Override
@@ -118,35 +131,30 @@ class WireObjectInput implements ObjectInput {
     public byte readByte() throws IOException {
         if (wire.bytes().readRemaining() <= 0)
             throw new EOFException();
-        return wire.getValueIn().int8();
+        return readByteValue();
     }
 
     @Override
     public int readUnsignedByte() throws IOException {
-        if (wire.bytes().readRemaining() <= 0)
-            throw new EOFException();
-        return wire.getValueIn().int8() & 0xFF;
+        return readByte() & 0xFF;
     }
 
     @Override
     public short readShort() throws IOException {
         if (wire.bytes().readRemaining() <= 0)
             throw new EOFException();
-        return wire.getValueIn().int16();
+        ValueIn in = wire.getValueIn();
+        return in.wireIn() instanceof RawWire ? in.int16() : (short) readNarrowNumber(in, Short.MIN_VALUE, 0xffff);
     }
 
     @Override
     public int readUnsignedShort() throws IOException {
-        if (wire.bytes().readRemaining() <= 0)
-            throw new EOFException();
-        return wire.getValueIn().uint16();
+        return readShort() & 0xFFFF;
     }
 
     @Override
     public char readChar() throws IOException {
-        if (wire.bytes().readRemaining() <= 0)
-            throw new EOFException();
-        return (char) wire.getValueIn().int16();
+        return (char) readShort();
     }
 
     @Override
