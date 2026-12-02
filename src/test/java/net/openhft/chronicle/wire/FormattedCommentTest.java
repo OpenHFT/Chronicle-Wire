@@ -16,9 +16,9 @@ class FormattedCommentTest extends WireTestCommon {
             try {
                 Wire wire = type.apply(bytes);
                 wire.write("sample").int32(3);
-                wire.writeComment("London\r\nParis\nTokyo\r");
+                wire.writeComment("London\r\nParis\nTokyo\rSofia");
                 wire.write("quantity").int32(17);
-                assertEquals("sample: 3\n# London Paris Tokyo \nquantity: 17\n", bytes.toString());
+                assertEquals("sample: 3\n# London Paris Tokyo Sofia\nquantity: 17\n", bytes.toString());
                 assertEquals(3, wire.read("sample").int32());
                 assertEquals(17, wire.read("quantity").int32());
             } finally {
@@ -42,10 +42,9 @@ class FormattedCommentTest extends WireTestCommon {
                 quote.desk = "London\r\nTokyo";
                 quote.quantity = 11;
                 Wire wire = type.apply(bytes);
-                wire.getValueOut().marshallable(quote);
+                wire.getValueOut().object(quote);
                 assertTrue(bytes.toString().contains("# desk London Tokyo\n"), bytes::toString);
-                Quote copy = new Quote();
-                wire.getValueIn().marshallable(copy);
+                Quote copy = wire.getValueIn().object(Quote.class);
                 assertEquals(quote.desk, copy.desk);
                 assertEquals(quote.quantity, copy.quantity);
             } finally {
