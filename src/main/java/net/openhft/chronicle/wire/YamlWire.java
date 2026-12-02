@@ -1428,6 +1428,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                     } finally {
                         bytes.releaseLast();
                     }
+                    yt.next();
 
                 } else if (StringUtils.isEqual(targetBuffer, NULL_TAG)) {
                     bytesConsumer.readMarshallable(null);
