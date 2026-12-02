@@ -4184,30 +4184,34 @@ public class BinaryWire extends AbstractWire implements Wire {
         @NotNull
         @Override
         public <T> WireIn int64(@Nullable LongValue value, T t, @NotNull BiConsumer<T, LongValue> setter) {
-            // if the value is null, then we will create a LongDirectReference to write the data
-            // into and then call setter.accept(), this will then update the value
-            if (!(value instanceof BinaryLongReference)) {
-                value = new BinaryLongReference();
-                setter.accept(t, value);
+            if (value instanceof BinaryLongReference)
+                return int64(value);
+
+            final BinaryLongReference created = new BinaryLongReference();
+            try {
+                int64(created);
+            } catch (RuntimeException | Error e) {
+                created.close();
+                throw e;
             }
-            return int64(value);
+            setter.accept(t, created);
+            return BinaryWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn int32(@Nullable IntValue value, T t, @NotNull BiConsumer<T, IntValue> setter) {
-            consumePadding();
-            int code = readCode();
-            if (code != INT32)
-                cantRead(code);
-            if (!(value instanceof Byteable) || ((Byteable) value).maxSize() != 4) {
-                value = new BinaryIntReference();
-                setter.accept(t, value);
+            if (value instanceof Byteable && ((Byteable) value).maxSize() == Integer.BYTES)
+                return int32(value);
+
+            final BinaryIntReference created = new BinaryIntReference();
+            try {
+                int32(created);
+            } catch (RuntimeException | Error e) {
+                created.close();
+                throw e;
             }
-            @NotNull Byteable b = (Byteable) value;
-            long length = b.maxSize();
-            b.bytesStore(bytes, bytes.readPosition(), length);
-            bytes.readSkip(length);
+            setter.accept(t, created);
             return BinaryWire.this;
         }
 
