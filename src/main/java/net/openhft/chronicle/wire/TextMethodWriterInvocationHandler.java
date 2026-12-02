@@ -150,12 +150,12 @@ public class TextMethodWriterInvocationHandler extends AbstractMethodWriterInvoc
         return a -> {
             Object argument = a[index];
             CharSequence text;
-            if (argument instanceof Long)
-                text = finalLc.asText((Long) argument);
-            else if (argument instanceof Character)
+            if (argument instanceof Character)
                 text = finalLc.asText((Character) argument);
-            else if (argument instanceof Number)
+            else if (argument instanceof Integer || argument instanceof Short || argument instanceof Byte)
                 text = finalLc.asText(((Number) argument).intValue());
+            else if (argument instanceof Number)
+                text = finalLc.asText(((Number) argument).longValue());
             else
                 return;
             a[index] = finalLc.allSafeChars() && text.length() > 0 ? new RawText(text) : text.toString();

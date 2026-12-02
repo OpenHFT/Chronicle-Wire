@@ -22,6 +22,22 @@ public class ConvertedTextWriterTest extends WireTestCommon {
         void code(@LongConversion(HexadecimalLongConverter.class) int code);
     }
 
+    public interface BoxedQuotes {
+        void code(@LongConversion(HexadecimalLongConverter.class) Number code);
+    }
+
+    @Test
+    void proxyKeepsTheFullValueOfOtherNumberTypes() {
+        Bytes<?> bytes = Bytes.allocateElasticOnHeap();
+        try {
+            Wire wire = WireType.TEXT.apply(bytes);
+            proxy(wire, BoxedQuotes.class).code(java.math.BigInteger.valueOf(0x100000001L));
+            assertTrue(bytes.toString().contains("code: 100000001\n"), bytes::toString);
+        } finally {
+            bytes.releaseLast();
+        }
+    }
+
     public static class IndicatorConverter implements LongConverter {
         static final String INDICATORS = "&*?%@!|>-[]{}`";
         public static final IndicatorConverter INSTANCE = new IndicatorConverter();
