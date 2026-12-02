@@ -850,6 +850,16 @@ class Data implements Marshallable {
 
 == Wire type implementation details
 
+=== GregorianCalendar in TEXT and BINARY
+
+`wire.write("date").object(calendar)` writes a `GregorianCalendar` as a zoned date-time.
+Reading the field with `wire.read("date").object(GregorianCalendar.class)` recovers the instant and the standard zone ID.
+The scalar omits the Gregorian cutover, first day of the week, minimum days in the first week and leniency.
+The reader reconstructs a proleptic Gregorian calendar with ISO week rules (Monday and four days).
+
+For example, 1 March 1500 in a UTC calendar with the standard Julian-to-Gregorian cutover reads back as 11 March 1500 at the same instant.
+An application that needs the original civil date or custom week rules must persist the relevant calendar settings separately.
+
 === JSONWire
 
 ==== Handling of special floating point values such as Double.NaN

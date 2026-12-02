@@ -1156,6 +1156,10 @@ public interface ValueOut {
     /**
      * Writes an object to the wire output. This method is optimized to handle various known types
      * and provides custom serialization for each.
+     * <p>In TEXT and BINARY, a {@link GregorianCalendar} scalar stores the result of
+     * {@link GregorianCalendar#toZonedDateTime()}. Reading it as a GregorianCalendar
+     * recovers the instant and standard zone ID. The scalar omits the calendar's
+     * cutover, week rules and leniency.</p>
      *
      * @param value The object to be written. Can be null.
      * @return The current instance of the WireOut.

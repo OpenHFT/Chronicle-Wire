@@ -1692,6 +1692,7 @@ public enum Wires {
                     return ScalarStrategy.of(Timestamp.class, (o, in) -> readTimestamp(in));
 
                 case "java.util.GregorianCalendar":
+                    // The scalar carries a zoned date-time. from() selects a proleptic Gregorian cutover and ISO week rules.
                     return ScalarStrategy.of(GregorianCalendar.class, (o, in) -> GregorianCalendar.from(in.zonedDateTime()));
 
                 case "java.util.Locale":
