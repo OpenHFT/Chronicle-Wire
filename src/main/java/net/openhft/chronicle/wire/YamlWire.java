@@ -1498,9 +1498,12 @@ public class YamlWire extends YamlWireOut<YamlWire> {
          */
         protected void consumeAny(int minIndent) {
             consumePadding();
-            while (yt.current() == YamlToken.TAG || yt.current() == YamlToken.SEQUENCE_ENTRY) {
+            while (yt.current() == YamlToken.TAG || yt.current() == YamlToken.ANCHOR
+                    || yt.current() == YamlToken.SEQUENCE_ENTRY) {
                 yt.next(minIndent);
                 consumePadding();
+                if (yt.current() == YamlToken.MAPPING_KEY)
+                    return;
             }
             int indent2 = Math.max(yt.topContext().indent, minIndent);
             switch (yt.current()) {
@@ -1518,6 +1521,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                     break;
                 case SEQUENCE_END:
                 case TEXT:
+                case LITERAL:
                 case ALIAS:
                     yt.next(minIndent);
                     break;
@@ -1548,6 +1552,28 @@ public class YamlWire extends YamlWireOut<YamlWire> {
 
                     case SEQUENCE_END:
                         yt.next(minIndent);
+                        return;
+
+                    case COMMENT:
+                        yt.next(minIndent);
+                        break;
+
+                    case SEQUENCE_START:
+                    case MAPPING_START:
+                    case TAG:
+                    case ANCHOR:
+                    case TEXT:
+                    case LITERAL:
+                    case ALIAS:
+                        // an entry of a flow sequence after the first one
+                        consumeAny(minIndent);
+                        break;
+
+                    case NONE:
+                        // a block sequence ends when the indentation drops below minIndent
+                        yt.next(Integer.MIN_VALUE);
+                        if (yt.current() == YamlToken.SEQUENCE_END)
+                            yt.next(minIndent);
                         return;
 
                     default:
