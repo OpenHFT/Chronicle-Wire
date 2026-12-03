@@ -1118,6 +1118,8 @@ public class WireMarshaller<T> {
                             isLeaf = false;
 
                         Object defaultValue = defaultObject == null ? null : field.get(defaultObject);
+                        if (defaultValue instanceof SelfDescribingMarshallable)
+                            return new MarshallableDefaultFieldAccess(field, isLeaf, defaultObject, (SelfDescribingMarshallable) defaultValue);
                         if (defaultValue != null && defaultValue instanceof Resettable && !(defaultValue instanceof DynamicEnum))
                             return new ResettableFieldAccess(field, isLeaf, defaultValue);
 
@@ -1524,6 +1526,40 @@ public class WireMarshaller<T> {
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) throws IllegalAccessException {
             bytes.writeUtf8(String.valueOf(field.get(o)));
+        }
+    }
+
+    static class MarshallableDefaultFieldAccess extends ObjectFieldAccess {
+        private final Object defaultOwner;
+        private final SelfDescribingMarshallable template;
+
+        MarshallableDefaultFieldAccess(Field field, Boolean isLeaf, Object defaultOwner, SelfDescribingMarshallable template) {
+            super(field, isLeaf);
+            this.defaultOwner = defaultOwner;
+            this.template = template;
+        }
+
+        @Override
+        protected void copy(Object from, Object to) throws IllegalAccessException {
+            if (from != defaultOwner) {
+                super.copy(from, to);
+                return;
+            }
+            if (to == defaultOwner)
+                return;
+            Object existing = field.get(to);
+            // The enclosing constructor can specialise the defaults of the nested type.
+            if (existing == null || existing == template || existing.getClass() != template.getClass())
+                field.set(to, Wires.deepCopy(template));
+            else
+                Wires.copyTo(template, existing);
+        }
+
+        @Override
+        protected void setValue(Object target, ValueIn read, boolean overwrite) throws IllegalAccessException {
+            if (target != defaultOwner && field.get(target) == template)
+                field.set(target, Wires.deepCopy(template));
+            super.setValue(target, read, overwrite);
         }
     }
 
