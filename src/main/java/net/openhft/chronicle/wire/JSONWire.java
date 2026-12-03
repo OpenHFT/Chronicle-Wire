@@ -9,6 +9,7 @@ import net.openhft.chronicle.core.io.ClosedIllegalStateException;
 import net.openhft.chronicle.core.io.IORuntimeException;
 import net.openhft.chronicle.core.io.InvalidMarshallableException;
 import net.openhft.chronicle.core.pool.ClassLookup;
+import net.openhft.chronicle.core.scoped.ScopedResource;
 import net.openhft.chronicle.core.threads.ThreadLocalHelper;
 import net.openhft.chronicle.core.util.ClassNotFoundRuntimeException;
 import net.openhft.chronicle.core.util.UnresolvedType;
@@ -24,6 +25,7 @@ import java.time.LocalTime;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static net.openhft.chronicle.bytes.NativeBytes.nativeBytes;
@@ -1296,54 +1298,13 @@ public class JSONWire extends TextWire {
     class JSONValueIn extends TextValueIn {
 
         @Nullable
-        private Type consumeTypeLiteral(BiFunction<CharSequence, ClassNotFoundException, Type> unresolvedHandler) {
+        private Type consumeTypeLiteral(BiFunction<CharSequence, ClassNotFoundException, Type> unresolvedHandler,
+                                        boolean requireQuotedName) {
             long start = bytes.readPosition();
-            consumePadding();
-            StringBuilder sb = Wires.acquireStringBuilderScoped().get();
-
-            int code = readCode();
-            if (code != '{') {
+            String clazz = readTypeLiteralName(requireQuotedName);
+            if (clazz == null) {
                 bytes.readPosition(start);
-                return null; // Not a type literal: opening '{' expected but not found
-            }
-
-            consumePadding();
-
-            sb.setLength(0);
-            text(sb);
-
-            if (!"@type".contentEquals(sb)) {
-                bytes.readPosition(start);
-                return null; // Not a type literal: expected "@type" key but found different text
-            }
-
-            consumePadding();
-
-            if (readCode() != ':') {
-                bytes.readPosition(start);
-                return null; // Malformed type literal: ':' separator missing after "@type"
-            }
-
-            consumePadding();
-
-            sb.setLength(0);
-            text(sb);
-
-            String clazz = sb.toString().trim();
-            if (clazz.isEmpty()) {
-                bytes.readPosition(start);
-                return null; // Malformed type literal: class name value is blank
-            }
-
-            consumePadding();
-            if (bytes.readRemaining() == 0 || bytes.readChar() != '}') {
-                bytes.readPosition(start);
-                return null; // Malformed type literal: closing '}' missing or premature end of input
-            }
-            consumePadding();
-
-            if (bytes.readRemaining() > 0 && peekCode() == ',') {
-                bytes.readSkip(1);
+                return null;
             }
             try {
                 return classLookup.forName(clazz);
@@ -1351,6 +1312,43 @@ public class JSONWire extends TextWire {
                 if (unresolvedHandler != null)
                     unresolvedHandler.apply(clazz, e1.getCause());
                 return UnresolvedType.of(clazz);
+            }
+        }
+
+        @Nullable
+        private String readTypeLiteralName(boolean requireQuotedName) {
+            consumePadding();
+            if (readCode() != '{')
+                return null;
+
+            consumePadding();
+            if (requireQuotedName && peekCode() != '"')
+                return null;
+            try (ScopedResource<StringBuilder> resource = Wires.acquireStringBuilderScoped()) {
+                StringBuilder sb = resource.get();
+                sb.setLength(0);
+                text(sb);
+                if (!"@type".contentEquals(sb))
+                    return null;
+
+                consumePadding();
+                if (readCode() != ':')
+                    return null;
+                consumePadding();
+                if (requireQuotedName && peekCode() != '"')
+                    return null;
+                sb.setLength(0);
+                text(sb);
+                String name = sb.toString().trim();
+                if (name.isEmpty())
+                    return null;
+                consumePadding();
+                if (bytes.readRemaining() == 0 || bytes.readChar() != '}')
+                    return null;
+                consumePadding();
+                if (bytes.readRemaining() > 0 && peekCode() == ',')
+                    bytes.readSkip(1);
+                return name;
             }
         }
 
@@ -1390,17 +1388,43 @@ public class JSONWire extends TextWire {
 
         @Override
         public <E> @Nullable E object(@Nullable Class<E> clazz) throws InvalidMarshallableException {
-            return useTypes ? parseType(null, clazz, true) : super.object(null, clazz, true);
+            return object(null, clazz, true);
         }
 
         @Override
         public <E> E object(@Nullable E using, @Nullable Class<? extends E> clazz) throws InvalidMarshallableException {
-            return useTypes ? parseType(using, clazz, true) : super.object(using, clazz, true);
+            return object(using, clazz, true);
         }
 
         @Override
         public <E> E object(@Nullable E using, @Nullable Class<? extends E> clazz, boolean bestEffort) throws InvalidMarshallableException {
-            return useTypes ? parseType(using, clazz, bestEffort) : super.object(using, clazz, bestEffort);
+            if (useTypes)
+                return parseType(using, clazz, bestEffort);
+            E literal = declaredTypeLiteral(clazz);
+            return literal != null ? literal : super.object(using, clazz, bestEffort);
+        }
+
+        @Override
+        public <E> E object(@Nullable Function<Class<? extends E>, E> usingFunction,
+                            @Nullable Class<? extends E> clazz) throws InvalidMarshallableException {
+            if (!useTypes) {
+                E literal = declaredTypeLiteral(clazz);
+                if (literal != null)
+                    return literal;
+            }
+            return super.object(usingFunction, clazz);
+        }
+
+        @Nullable
+        private <E> E declaredTypeLiteral(@Nullable Class<? extends E> clazz) {
+            if (clazz != Class.class && clazz != Type.class)
+                return null;
+            long start = bytes.readPosition();
+            Type literal = consumeTypeLiteral(null, true);
+            if (clazz.isInstance(literal))
+                return clazz.cast(literal);
+            bytes.readPosition(start);
+            return null;
         }
 
         @Override
@@ -1415,7 +1439,7 @@ public class JSONWire extends TextWire {
 
         @Override
         public Type typeLiteral(BiFunction<CharSequence, ClassNotFoundException, Type> unresolvedHandler) {
-            return consumeTypeLiteral(unresolvedHandler);
+            return consumeTypeLiteral(unresolvedHandler, false);
         }
 
         @Override
@@ -1474,7 +1498,7 @@ public class JSONWire extends TextWire {
          */
         private <E> E parseType(@Nullable E using, @Nullable Class<? extends E> clazz, boolean bestEffort) throws InvalidMarshallableException {
 
-            Type aClass = consumeTypeLiteral(null);
+            Type aClass = consumeTypeLiteral(null, false);
             if (aClass != null)
                 return Jvm.uncheckedCast(aClass);
 
