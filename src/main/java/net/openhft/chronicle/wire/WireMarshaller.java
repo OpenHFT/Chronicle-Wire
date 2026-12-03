@@ -1646,11 +1646,11 @@ public class WireMarshaller<T> {
      * and to various sources, using unsafe operations for performance optimization.
      */
     static class StringBuilderFieldAccess extends FieldAccess {
-        private StringBuilder defaultValue;
+        private final Object defaultOwner;
 
-        public StringBuilderFieldAccess(@NotNull Field field, @Nullable Object defaultObject) throws IllegalAccessException {
+        public StringBuilderFieldAccess(@NotNull Field field, @Nullable Object defaultObject) {
             super(field, true);
-            this.defaultValue = defaultObject == null ? null : (StringBuilder) field.get(defaultObject);
+            this.defaultOwner = defaultObject;
         }
 
         @Override
@@ -1662,7 +1662,7 @@ public class WireMarshaller<T> {
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
             StringBuilder sb = unsafeGetObject(o, offset);
-            if (sb == null) {
+            if (sb == null || sharesDefault(o, sb)) {
                 sb = new StringBuilder();
                 unsafePutObject(o, offset, sb);
             }
@@ -1670,22 +1670,8 @@ public class WireMarshaller<T> {
                 unsafePutObject(o, offset, null);
         }
 
-        @Override
-        protected void setDefaultValue(Object defaultObject, Object o) throws IllegalAccessException {
-            if (defaultValue == null) {
-                super.setDefaultValue(defaultObject, o);
-                return;
-            }
-
-            StringBuilder sb = unsafeGetObject(o, offset);
-            if (sb == defaultValue)
-                return;
-            if (sb == null) {
-                sb = new StringBuilder();
-                unsafePutObject(o, offset, sb);
-            }
-            sb.setLength(0);
-            sb.append(defaultValue);
+        private boolean sharesDefault(Object owner, StringBuilder value) {
+            return defaultOwner != null && owner != defaultOwner && value == unsafeGetObject(defaultOwner, offset);
         }
 
         @Override
@@ -1702,17 +1688,18 @@ public class WireMarshaller<T> {
         protected void copy(Object from, Object to) {
             final StringBuilder fromSequence = unsafeGetObject(from, offset);
             StringBuilder toSequence = unsafeGetObject(to, offset);
-            if (toSequence == fromSequence)
+            if (from == to)
                 return;
-
             if (fromSequence == null) {
                 unsafePutObject(to, offset, null);
                 return;
-            } else if (toSequence == null) {
-                toSequence = new StringBuilder();
-                unsafePutObject(to, offset, toSequence);
             }
-
+            if (toSequence == null || sharesDefault(to, toSequence)) {
+                unsafePutObject(to, offset, new StringBuilder(fromSequence));
+                return;
+            }
+            if (toSequence == fromSequence)
+                return;
             toSequence.setLength(0);
             toSequence.append(fromSequence);
         }

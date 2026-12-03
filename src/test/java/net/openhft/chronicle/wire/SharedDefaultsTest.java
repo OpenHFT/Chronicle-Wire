@@ -5,6 +5,7 @@ package net.openhft.chronicle.wire;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -110,4 +111,30 @@ public class SharedDefaultsTest {
         }
     }
 
+    @Test
+    void explicitTextLeavesTheSharedBuilderIntact() {
+        WireMarshaller<Fields> marshaller = WireMarshaller.of(Fields.class);
+        Fields reader = sharing(marshaller.defaultValue());
+        TextWire wire = TextWire.from("text: updated");
+        try {
+            marshaller.readMarshallableDTOOrder(reader, wire, false);
+            assertEquals("updated", reader.text.toString());
+            assertEquals("sample", marshaller.defaultValue().text.toString());
+        } finally {
+            wire.bytes().releaseLast();
+        }
+    }
+
+    @Test
+    void resetDetachesTheSharedBuilderAndPreservesAnOwnedBuilder() {
+        WireMarshaller<Fields> marshaller = WireMarshaller.of(Fields.class);
+        Fields reader = sharing(marshaller.defaultValue());
+        marshaller.reset(reader);
+        StringBuilder owned = reader.text;
+        owned.append(" changed");
+        assertEquals("sample", marshaller.defaultValue().text.toString());
+        marshaller.reset(reader);
+        assertSame(owned, reader.text);
+        assertEquals("sample", reader.text.toString());
+    }
 }
