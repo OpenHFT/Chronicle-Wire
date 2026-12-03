@@ -1255,6 +1255,19 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             return Wires.object0(this, using, clazz, bestEffort);
         }
 
+        /** Accept the single-element shorthand only for elements that can represent a mapping. */
+        boolean readListMapping(Collection target, Class<?> elementType) {
+            consumePadding();
+            if (yt.current() != YamlToken.MAPPING_START)
+                return false;
+            if (elementType != Object.class && Wires.CLASS_STRATEGY.get(elementType).bracketType() != BracketType.MAP)
+                throw new UnsupportedOperationException("Cannot read a YAML mapping into List<" + elementType.getTypeName() + ">");
+            Object element = object(elementType);
+            target.clear();
+            target.add(element);
+            return true;
+        }
+
         @Override
         public BracketType getBracketType() {
             switch (yt.current()) {

@@ -203,6 +203,12 @@ public class WireMarshaller<T> {
                 Map.class.isAssignableFrom(c);
     }
 
+    private static boolean readSingleYamlListElement(ValueIn read, Class<?> declaredType,
+                                                     Collection target, Class<?> elementType) {
+        return read instanceof YamlWire.TextValueIn && List.class.isAssignableFrom(declaredType)
+                && ((YamlWire.TextValueIn) read).readListMapping(target, elementType);
+    }
+
     /**
      * Recursively fetches all non-static, non-transient fields from the provided class and its superclasses,
      * up to but not including Object or AbstractCommonMarshallable, and adds them to the provided map.
@@ -2175,6 +2181,8 @@ public class WireMarshaller<T> {
                 coll = collectionSupplier.get();
                 field.set(o, coll);
             }
+            if (readSingleYamlListElement(read, type, coll, componentType))
+                return;
             if (!read.sequence(coll, (c, in2) -> {
                 if (!c.isEmpty())
                     c.clear();
@@ -2313,9 +2321,11 @@ public class WireMarshaller<T> {
             if (coll == null) {
                 coll = collectionSupplier.get();
                 field.set(o, coll);
-            } else if (!coll.isEmpty()) {
-                coll.clear();
             }
+            if (readSingleYamlListElement(read, type, coll, String.class))
+                return;
+            if (!coll.isEmpty())
+                coll.clear();
             if (!read.sequence(coll, seqConsumer)) {
                 Collection defaultColl = overwrite ? null : (Collection) field.get(defaults);
                 if (defaultColl == null) {
