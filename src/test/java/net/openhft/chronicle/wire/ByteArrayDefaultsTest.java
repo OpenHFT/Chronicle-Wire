@@ -90,6 +90,7 @@ class ByteArrayDefaultsTest {
             assertEquals(77, target.code[0]);
             assertEquals(0, target.optional.length);
             bytes.clear();
+            wire = WireType.BINARY.apply(bytes);
             wire.write("code").nu11();
             marshaller.readMarshallableDTOOrder(target, wire, true);
             assertNull(target.code);
