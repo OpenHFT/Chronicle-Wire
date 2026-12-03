@@ -2123,6 +2123,23 @@ public class WireMarshaller<T> {
      */
     static class CollectionFieldAccess extends FieldAccess {
 
+        private static final Class<?> FIXED_SIZE_LIST = Arrays.asList().getClass();
+        private static final Class<?> UNMODIFIABLE_LIST = Collections.unmodifiableList(new LinkedList<>()).getClass();
+        private static final Class<?> UNMODIFIABLE_RANDOM_ACCESS_LIST = Collections.unmodifiableList(new ArrayList<>()).getClass();
+
+        // These JDK views can reject clear or add, even when the incoming sequence is empty.
+        static Collection writableList(Field field, Object target, Collection current) throws IllegalAccessException {
+            if (!(current instanceof List))
+                return current;
+            Class<?> implementation = current.getClass();
+            if (implementation != FIXED_SIZE_LIST && implementation != UNMODIFIABLE_LIST
+                    && implementation != UNMODIFIABLE_RANDOM_ACCESS_LIST)
+                return current;
+            Collection replacement = new ArrayList<>();
+            field.set(target, replacement);
+            return replacement;
+        }
+
         // Supplier to provide a new instance of a Collection
         @NotNull
         final Supplier<Collection> collectionSupplier;
@@ -2251,7 +2268,9 @@ public class WireMarshaller<T> {
                 field.set(to, null);
                 return;
             }
-            Collection coll = (Collection) field.get(to);
+            if (from == to)
+                return;
+            Collection coll = CollectionFieldAccess.writableList(field, to, (Collection) field.get(to));
             if (coll == fromColl && !restoringDefaults)
                 return;
             if (coll == null || coll == fromColl) {
@@ -2274,7 +2293,7 @@ public class WireMarshaller<T> {
                     setDefaultValue(defaults, o);
                 return;
             }
-            Collection coll = (Collection) field.get(o);
+            Collection coll = CollectionFieldAccess.writableList(field, o, (Collection) field.get(o));
             if (coll == null || (defaults != null && o != defaults && coll == field.get(defaults))) {
                 coll = collectionSupplier.get();
                 field.set(o, coll);
@@ -2397,7 +2416,9 @@ public class WireMarshaller<T> {
                 field.set(to, null);
                 return;
             }
-            Collection coll = (Collection) field.get(to);
+            if (from == to)
+                return;
+            Collection coll = CollectionFieldAccess.writableList(field, to, (Collection) field.get(to));
             if (coll == fromColl)
                 return;
             if (coll == null) {
@@ -2415,7 +2436,7 @@ public class WireMarshaller<T> {
                 super.readValue(o, defaults, read, overwrite);
                 return;
             }
-            Collection coll = (Collection) field.get(o);
+            Collection coll = CollectionFieldAccess.writableList(field, o, (Collection) field.get(o));
             if (coll == null || (defaults != null && o != defaults && coll == field.get(defaults))) {
                 coll = collectionSupplier.get();
                 field.set(o, coll);
