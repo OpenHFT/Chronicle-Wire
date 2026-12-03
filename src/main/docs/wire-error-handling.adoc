@@ -245,7 +245,7 @@ Inspect the state of `Wire`, `Bytes`, and your objects.
 === Reading an unresolved DTO type
 
 Compatible text and binary readers can construct a tuple proxy when they cannot resolve a DTO type.
-Set `-Dwire.generate.tuples=true` before Wire initialises to enable this read-side behaviour.
+The system property `wire.generate.tuples` supplies the initial value of the mutable read-side flag `Wires.GENERATE_TUPLES`.
 
 === Isolate the Problem
 

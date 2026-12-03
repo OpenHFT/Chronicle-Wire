@@ -52,7 +52,7 @@ Useful for in depth debugging of dynamic code generation.
 
 | `wire.usePadding`
 | `false`
-| Sets the default for 4-byte document-header alignment on wires that inherit it, including `BINARY` and `BINARY_LIGHT`. The `WireType.TEXT`, `WireType.JSON` and `WireType.YAML` factories enable padding explicitly. Direct constructors and other factories may use the default.
+| Sets the default for 4-byte document-header alignment on wires that inherit it, including `BINARY` and `BINARY_LIGHT`. The `WireType.TEXT`, `WireType.JSON` and `WireType.YAML` factories enable padding explicitly. The `asString` and `asBytes` output helpers disable padding for text formats and use the property for binary formats.
 | `AbstractWire.DEFAULT_USE_PADDING`
 
 | `yaml.logging`

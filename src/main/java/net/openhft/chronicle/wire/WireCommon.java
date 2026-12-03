@@ -126,16 +126,22 @@ public interface WireCommon {
     void parent(Object parent);
 
     /**
-     * Controls the visibility of incomplete documents. AbstractWire hides them by default
-     * when the backing bytes use shared memory.
+     * Returns the incomplete-document policy used when reading a binary document header.
+     * {@link AbstractWire} initialises this setting from the backing bytes' shared-memory flag.
      *
-     * @return true to treat an incomplete document as absent
+     * @return true if a header marked incomplete is treated as absent
      */
     default boolean notCompleteIsNotPresent() {
         return true;
     }
 
-    /** @see #notCompleteIsNotPresent() */
+    /**
+     * Sets the incomplete-document policy on implementations that support it.
+     *
+     * @param notCompleteArePresent true to treat a header marked incomplete as absent
+     * @throws UnsupportedOperationException if the implementation uses the interface default
+     * @see #notCompleteIsNotPresent()
+     */
     default void notCompleteIsNotPresent(boolean notCompleteArePresent) {
         throw new UnsupportedOperationException();
     }
