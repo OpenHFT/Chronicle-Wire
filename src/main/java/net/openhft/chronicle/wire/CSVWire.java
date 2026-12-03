@@ -5,6 +5,7 @@ package net.openhft.chronicle.wire;
 
 import net.openhft.chronicle.bytes.*;
 import net.openhft.chronicle.core.io.InvalidMarshallableException;
+import net.openhft.chronicle.core.util.IgnoresEverything;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -17,9 +18,14 @@ import java.util.List;
  * Text based wire format for Comma Separated Values (CSV).
  *
  * <p>Suitable for simple tabular data where each line represents a record and fields
- * are delimited by commas. The first line is treated as a header row and defines the
+ * are delimited by commas. The first non-comment line is treated as a header row and defines the
  * column names for subsequent rows. Nested or complex structures are not fully
  * represented and may need to be flattened before writing to CSV.
+ *
+ * <p>After optional indentation, a hash followed by a space or tab starts a comment line,
+ * including before the header. Quote a literal first field with that prefix, for
+ * example {@code "# desk",qty} or {@code "# Tokyo",7}. A first field beginning
+ * with {@code #Tokyo} needs no quotes for this rule.
  */
 public class CSVWire extends TextWire {
 
@@ -31,13 +37,13 @@ public class CSVWire extends TextWire {
             StopCharTesters.COMMA_STOP::escaping);
 
     /**
-     * Field names parsed from the first line of the input. These are used to
+     * Field names parsed from the header row. These are used to
      * map subsequent column values when reading records.
      */
     private final List<String> header = new ArrayList<>();
 
     /**
-     * Creates a wire backed by the supplied bytes and parses the first line as
+     * Creates a wire backed by the supplied bytes and parses the first non-comment line as
      * the header row. Empty bytes have no header, so an empty wire can be created
      * (for example by {@link WireType#CSV}) and reports no records.
      *
@@ -47,6 +53,7 @@ public class CSVWire extends TextWire {
     @SuppressWarnings("rawtypes")
     public CSVWire(@NotNull Bytes<?> bytes, boolean use8bit) {
         super(bytes, use8bit);
+        skipMarkedComments();
         while (lineStart == 0 && bytes.readRemaining() > 0) {
             long start = bytes.readPosition();
             header.add(valueIn.text());
@@ -130,29 +137,93 @@ public class CSVWire extends TextWire {
         return sb;
     }
 
-    /**
-     * Consumes leading spaces and comment lines (prefixed with {@code #}) so
-     * the reader is positioned at the start of the header or first record.
-     */
-    public void consumePaddingStart() {
-        for (; ; ) {
-            int codePoint = peekCode();
-            // Checks if the code point represents a comment.
-            if (codePoint == '#') {
-                // If so, skip characters until the end of the line.
-                while (readCode() >= ' ') ;
-                continue;
-            }
-            if (Character.isWhitespace(codePoint)) {
-                // Handle newline or carriage return; set lineStart to the next position.
-                if (codePoint == '\n' || codePoint == '\r')
-                    this.lineStart = bytes.readPosition() + 1;
-                // Skips the current whitespace character.
-                bytes.readSkip(1);
-            } else {
-                // If the code point is neither a comment nor whitespace, exit the loop.
+    private static boolean lineEnding(int ch) {
+        return ch == '\r' || ch == '\n';
+    }
+
+    private static boolean indentation(int ch) {
+        return ch == ' ' || ch == '\t' || ch == '\f' || ch == 11;
+    }
+
+    private static boolean markerSpace(int ch) {
+        return ch == ' ' || ch == '\t';
+    }
+
+    // Look ahead without consuming any data when the next line is a record.
+    private boolean consumeComment(@Nullable StringBuilder explicit) {
+        long start = bytes.readPosition();
+        final long limit = bytes.readLimit();
+        long marker = start;
+        while (marker < limit) {
+            int ch = bytes.readUnsignedByte(marker);
+            if (!lineEnding(ch) && !indentation(ch))
                 break;
-            }
+            marker++;
+        }
+        if (limit - marker < 2 || bytes.readUnsignedByte(marker) != '#'
+                || !markerSpace(bytes.readUnsignedByte(marker + 1)))
+            return false;
+        // A caller can arrive after consuming part of the indentation, or inside a field.
+        for (long pos = marker; pos > bytes.start();) {
+            int ch = bytes.readUnsignedByte(--pos);
+            if (lineEnding(ch))
+                break;
+            if (!indentation(ch))
+                return false;
+        }
+        long body = marker + 2;
+        while (body < limit && markerSpace(bytes.readUnsignedByte(body)))
+            body++;
+        long end = body;
+        while (end < limit && !lineEnding(bytes.readUnsignedByte(end)))
+            end++;
+        long next = end;
+        if (next < limit && bytes.readUnsignedByte(next++) == '\r'
+                && next < limit && bytes.readUnsignedByte(next) == '\n')
+            next++;
+        StringBuilder text = explicit;
+        if (text == null && !(commentListener instanceof IgnoresEverything))
+            text = new StringBuilder();
+        if (text != null) {
+            bytes.readPosition(body);
+            int length = Math.toIntExact(end - body);
+            if (use8bit) {
+                for (long pos = body; pos < end; pos++)
+                    text.append((char) bytes.readUnsignedByte(pos));
+            } else
+                AppendableUtil.parseUtf8(bytes, text, true, length);
+        }
+        bytes.readPosition(next);
+        if (text != null && explicit == null)
+            commentListener.accept(text);
+        return true;
+    }
+
+    private void skipMarkedComments() {
+        while (consumeComment(null)) {
+            // Consume consecutive comment lines before returning to the record reader.
+        }
+    }
+
+    @Override
+    public boolean isNotEmptyAfterPadding() {
+        long pos = bytes.readPosition();
+        if (pos > bytes.start() && bytes.peekUnsignedByte() == '\n' && bytes.readUnsignedByte(pos - 1) == '\r')
+            bytes.readSkip(1);
+        skipMarkedComments();
+        return super.isNotEmptyAfterPadding();
+    }
+
+    /** Consumes leading whitespace and marked comment lines before a record. */
+    public void consumePaddingStart() {
+        for (;;) {
+            skipMarkedComments();
+            int ch = peekCode();
+            if (!Character.isWhitespace(ch))
+                return;
+            bytes.readSkip(1);
+            if (ch == '\n' || ch == '\r')
+                lineStart = bytes.readPosition();
         }
     }
 
@@ -219,12 +290,13 @@ public class CSVWire extends TextWire {
     }
 
     /**
-     * Clears {@code s} as inline comments are not expected in CSV.
+     * Reads one comment line into {@code s}, or clears it and preserves the cursor at a data row.
      */
     @NotNull
     @Override
     public Wire readComment(@NotNull StringBuilder s) {
         s.setLength(0);
+        consumeComment(s);
         return this;
     }
 
@@ -336,7 +408,7 @@ public class CSVWire extends TextWire {
 
             int prev = peekBack();
             // peekBack() returns -1 when nothing precedes the read position
-            if (prev >= 0 && END_CHARS.get(prev))
+            if (prev >= 0 && prev != '#' && END_CHARS.get(prev))
                 bytes.readSkip(-1);
             return a;
         }

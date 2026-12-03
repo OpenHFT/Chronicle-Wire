@@ -217,6 +217,12 @@ System.out.println(bytes.toString());
 |ReadAnyWire |READ_ANY |- |- |Can be either |Reads any format
 |===============
 
+CSVWire treats a hash followed by one or more ASCII spaces or tabs after optional indentation as a comment, including before the header.
+Quote a literal first field with that prefix in existing CSV files before upgrading.
+For example, write the header as `"# desk",qty` and the data row as `"# Tokyo",7`.
+All record iterators now return the row `#Tokyo,7`. Older versions skipped it through `hasNext()` or explicit padding.
+A listener registered after construction receives subsequent comment bodies as they are consumed. Header parsing happens during construction.
+
 == Using Wire
 
 === link:https://github.com/OpenHFT/Chronicle-Wire/blob/HEAD/demo/src/main/java/run/chronicle/wire/demo/Example1.java[Simple use case]
