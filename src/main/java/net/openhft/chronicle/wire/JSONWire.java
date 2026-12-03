@@ -1342,7 +1342,7 @@ public class JSONWire extends TextWire {
             }
             consumePadding();
 
-            if (bytes.readRemaining() > 0 || peekCode() == ',') {
+            if (bytes.readRemaining() > 0 && peekCode() == ',') {
                 bytes.readSkip(1);
             }
             try {
