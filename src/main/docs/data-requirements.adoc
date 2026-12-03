@@ -53,7 +53,7 @@ it must reference the fully-qualified Java class or an alias registered via `Cla
 
 1. Prefer additive changes (new optional fields, new message types).
 2. Deprecations must keep the existing field identifier reserved even if unused.
-3. When renaming a field, register the former name via `FieldNumberLookup`
+3. When renaming a Java member, preserve its stored field name
    and keep a test in `WireSchemaEvolutionTest.java` or an equivalent suite.
 4. Use explicit defaults in readers to avoid `NullPointerException` when older payloads omit the new field.
 

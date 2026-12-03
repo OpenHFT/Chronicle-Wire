@@ -109,7 +109,7 @@ Common Scenarios ::
 
 Debugging/Handling ::
 * Ensure all necessary classes are available on the classpath of the deserialising application.
-* Use Chronicle Wire's class aliasing (`Wires.CLASS_ALIASES.addAlias(...)`) to map serialized type names to actual classes, which can help decouple serialized names from actual class names.
+* Use Chronicle Wire's class aliasing (`ClassAliasPool.CLASS_ALIASES.addAlias(...)`) to map serialized type names to actual classes, which can help decouple serialized names from actual class names.
 
 === `java.lang.IllegalArgumentException`
 
@@ -135,7 +135,7 @@ Deserialisation is often where subtle data or schema issues become apparent.
 1. **Dump to YAML:** If possible, convert the problematic binary data to YAML to visually inspect field names, types, and values.
 2. **Compare Class Definitions:** Manually compare the `Marshallable` class definitions used by the writer and the reader.
 Look for differences in field names, types, order (if using `FIELDLESS_BINARY`), and annotations.
-3. **Check `@FieldNumber`:** If using binary formats and `@FieldNumber`, ensure these are consistent and unique.
+3. Compare each persisted field name or application-defined numeric key in the writer and reader.
 * **Solutions:**
 * Align class definitions.
 * Implement proper schema evolution strategies (see Chronicle Wire documentation on schema evolution).
@@ -160,7 +160,7 @@ If you have custom framing, ensure it's correct.
 * **Symptoms:** `ClassNotFoundException`, or deserialisation into a base type instead of the expected subtype.
 * **Diagnosis:**
 1. Check YAML/JSON output for type tags (e.g., `!com.example.MySpecificType {}`).
-2. Verify `Wires.CLASS_ALIASES` setup on both sides if aliases are used.
+2. Verify `ClassAliasPool.CLASS_ALIASES` setup on both sides if aliases are used.
 3. Ensure the `WireType` used supports and is configured for type retention (e.g., `YAML_RETAIN_TYPE` vs `YAML_ONLY`).
 * **Solutions:**
 * Configure class aliasing correctly and consistently.

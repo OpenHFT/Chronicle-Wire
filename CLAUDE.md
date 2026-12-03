@@ -75,7 +75,7 @@ Chronicle Wire operates in layers:
 Self-describing formats (YAML, JSON, BINARY) support:
 - Adding/removing fields
 - Reordering fields
-- Field renaming via `@FieldNumber` annotation
+- Preserve the persisted field name in a custom reader and writer when renaming a Java member
 
 FIELDLESS_BINARY requires exact schema match between reader and writer.
 
