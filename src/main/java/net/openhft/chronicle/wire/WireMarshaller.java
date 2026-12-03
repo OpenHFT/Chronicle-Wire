@@ -1038,7 +1038,7 @@ public class WireMarshaller<T> {
             try {
                 if (type.isArray()) {
                     if (type.getComponentType() == byte.class)
-                        return new ByteArrayFieldAccess(field);
+                        return new ByteArrayFieldAccess(field, defaultObject);
                     return new ArrayFieldAccess(field);
                 }
                 if (EnumSet.class.isAssignableFrom(type)) {
@@ -1895,8 +1895,30 @@ public class WireMarshaller<T> {
      */
     static class ByteArrayFieldAccess extends FieldAccess {
 
-        ByteArrayFieldAccess(@NotNull Field field) {
+        private final Object defaultOwner;
+
+        ByteArrayFieldAccess(@NotNull Field field, Object defaultOwner) {
             super(field);
+            this.defaultOwner = defaultOwner;
+        }
+
+        @Override
+        protected void copy(Object from, Object to) throws IllegalAccessException {
+            if (from != defaultOwner) {
+                super.copy(from, to);
+                return;
+            }
+            if (from == to)
+                return;
+            byte[] source = (byte[]) field.get(from);
+            byte[] target = (byte[]) field.get(to);
+            if (source == null) {
+                field.set(to, null);
+            } else if (source == target || target == null || target.length != source.length) {
+                field.set(to, source.clone());
+            } else {
+                System.arraycopy(source, 0, target, 0, source.length);
+            }
         }
 
         @Override
@@ -1912,15 +1934,16 @@ public class WireMarshaller<T> {
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) throws IllegalAccessException {
-            final Object arr = field.get(o);
+            byte[] arr = (byte[]) field.get(o);
             if (read.isNull()) {
                 if (arr != null)
                     field.set(o, null);
                 return;
             }
-            byte[] arr2 = read.bytes((byte[]) arr);
-            if (arr2 != arr)
-                field.set(o, arr2);
+            boolean sharesDefault = arr != null && defaultOwner != null && o != defaultOwner && arr == field.get(defaultOwner);
+            byte[] value = read.bytes(sharesDefault ? null : arr);
+            if (value != arr)
+                field.set(o, value);
         }
 
         @Override
