@@ -2195,27 +2195,42 @@ public class WireMarshaller<T> {
 
         @Override
         protected void copy(Object from, Object to) throws IllegalAccessException {
+            copyCollection(from, to, false);
+        }
+
+        @Override
+        protected void setDefaultValue(Object defaults, Object target) throws IllegalAccessException {
+            if (defaults != target)
+                copyCollection(defaults, target, true);
+        }
+
+        private void copyCollection(Object from, Object to, boolean restoringDefaults) throws IllegalAccessException {
             Collection fromColl = (Collection) field.get(from);
             if (fromColl == null) {
                 field.set(to, null);
                 return;
             }
             Collection coll = (Collection) field.get(to);
-            if (coll == fromColl)
+            if (coll == fromColl && !restoringDefaults)
                 return;
-            if (coll == null) {
+            if (coll == null || coll == fromColl) {
                 coll = collectionSupplier.get();
                 field.set(to, coll);
             }
             coll.clear();
-            if (!fromColl.isEmpty())
+            if (restoringDefaults) {
+                for (Object item : fromColl)
+                    coll.add(item instanceof SelfDescribingMarshallable ? Wires.deepCopy((SelfDescribingMarshallable) item) : item);
+            } else {
                 coll.addAll(fromColl);
+            }
         }
 
         @Override
         protected void readValue(Object o, Object defaults, ValueIn read, boolean overwrite) throws IllegalAccessException {
             if (!read.isPresent()) {
-                super.readValue(o, defaults, read, overwrite);
+                if (overwrite && defaults != null)
+                    setDefaultValue(defaults, o);
                 return;
             }
             Collection coll = (Collection) field.get(o);
@@ -2235,9 +2250,7 @@ public class WireMarshaller<T> {
                 if (defaultColl == null) {
                     field.set(o, null);
                 } else {
-                    coll.clear();
-                    if (!defaultColl.isEmpty())
-                        coll.addAll(defaultColl);
+                    setDefaultValue(defaults, o);
                 }
             }
         }

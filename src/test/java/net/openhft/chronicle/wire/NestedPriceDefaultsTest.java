@@ -13,6 +13,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 public class NestedPriceDefaultsTest {
@@ -112,5 +113,31 @@ public class NestedPriceDefaultsTest {
         } finally {
             wire.bytes().releaseLast();
         }
+    }
+
+    public static class Book extends SelfDescribingMarshallable {
+        List<Quote> quotes = new ArrayList<>(Arrays.asList(new Quote(), null));
+    }
+
+    @Test
+    void seededListOwnsItsElementsAfterResetAndMissingFieldReads() {
+        WireMarshaller<Book> marshaller = WireMarshaller.of(Book.class);
+        Book first = new Book();
+        Book second = new Book();
+        marshaller.reset(first);
+        second.quotes = marshaller.defaultValue().quotes;
+        TextWire empty = TextWire.from("");
+        try {
+            marshaller.readMarshallableDTOOrder(second, empty, true);
+        } finally {
+            empty.bytes().releaseLast();
+        }
+        assertNotSame(marshaller.defaultValue().quotes, second.quotes);
+        assertEquals(2, second.quotes.size());
+        assertNull(second.quotes.get(1));
+        first.quotes.get(0).price.ticks = 17;
+        assertEquals(-11, second.quotes.get(0).price.ticks);
+        second.quotes.get(0).price.ticks = 21;
+        assertEquals(-11, marshaller.defaultValue().quotes.get(0).price.ticks);
     }
 }
