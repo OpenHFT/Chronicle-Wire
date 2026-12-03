@@ -1118,7 +1118,7 @@ public class WireMarshaller<T> {
                             isLeaf = false;
 
                         Object defaultValue = defaultObject == null ? null : field.get(defaultObject);
-                        if (defaultValue instanceof SelfDescribingMarshallable)
+                        if (defaultValue instanceof SelfDescribingMarshallable && MarshallableDefaultFieldAccess.reflective(defaultValue))
                             return new MarshallableDefaultFieldAccess(field, isLeaf, defaultObject, (SelfDescribingMarshallable) defaultValue);
                         if (defaultValue != null && defaultValue instanceof Resettable && !(defaultValue instanceof DynamicEnum))
                             return new ResettableFieldAccess(field, isLeaf, defaultValue);
@@ -1530,6 +1530,30 @@ public class WireMarshaller<T> {
     }
 
     static class MarshallableDefaultFieldAccess extends ObjectFieldAccess {
+        private static final ClassLocal<Boolean> REFLECTIVE = ClassLocal.withInitial(type -> {
+            try {
+                return type.getMethod("readMarshallable", WireIn.class).getDeclaringClass() == Marshallable.class
+                        && type.getMethod("writeMarshallable", WireOut.class).getDeclaringClass() == Marshallable.class
+                        && type.getMethod("reset").getDeclaringClass() == Marshallable.class;
+            } catch (NoSuchMethodException e) {
+                throw new AssertionError(e);
+            }
+        });
+
+        static boolean reflective(Object value) {
+            return REFLECTIVE.get(value.getClass());
+        }
+
+        // Resolve after both marshallers are constructed. DTO types can refer to one another.
+        private static final ClassLocal<FieldAccess[]> SCALAR_DEFAULT_FIELDS = ClassLocal.withInitial(type -> {
+            FieldAccess[] fields = WIRE_MARSHALLER_CL.get(type).fields;
+            for (FieldAccess field : fields) {
+                if (!field.field.getType().isPrimitive() && field.field.getType() != String.class)
+                    return NO_FIELDS;
+            }
+            return fields;
+        });
+
         private final Object defaultOwner;
         private final SelfDescribingMarshallable template;
 
@@ -1549,10 +1573,17 @@ public class WireMarshaller<T> {
                 return;
             Object existing = field.get(to);
             // The enclosing constructor can specialise the defaults of the nested type.
-            if (existing == null || existing == template || existing.getClass() != template.getClass())
+            if (existing == null || existing == template || existing.getClass() != template.getClass()) {
                 field.set(to, Wires.deepCopy(template));
-            else
+                return;
+            }
+            FieldAccess[] scalarFields = SCALAR_DEFAULT_FIELDS.get(template.getClass());
+            if (scalarFields.length == 0) {
                 Wires.copyTo(template, existing);
+                return;
+            }
+            for (FieldAccess scalar : scalarFields)
+                scalar.copy(template, existing);
         }
 
         @Override

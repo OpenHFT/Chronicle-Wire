@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2026 chronicle.software; SPDX-License-Identifier: Apache-2.0
+ * Copyright 2013-2025 chronicle.software; SPDX-License-Identifier: Apache-2.0
  */
 package net.openhft.chronicle.wire;
 
@@ -139,5 +139,28 @@ public class NestedPriceDefaultsTest {
         assertEquals(-11, second.quotes.get(0).price.ticks);
         second.quotes.get(0).price.ticks = 21;
         assertEquals(-11, marshaller.defaultValue().quotes.get(0).price.ticks);
+    }
+
+    public static class PriceWithReset extends Price {
+        transient int resets;
+
+        @Override
+        public void reset() {
+            resets++;
+            ticks = -19;
+        }
+    }
+
+    public static class CustomQuote extends SelfDescribingMarshallable {
+        PriceWithReset price = new PriceWithReset();
+    }
+
+    @Test
+    void explicitResetStillUsesTheNestedTypesCustomReset() {
+        CustomQuote quote = new CustomQuote();
+        quote.price.ticks = 7;
+        quote.reset();
+        assertEquals(-19, quote.price.ticks);
+        assertEquals(1, quote.price.resets);
     }
 }
