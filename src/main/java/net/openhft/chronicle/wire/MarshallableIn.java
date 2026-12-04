@@ -79,11 +79,17 @@ public interface MarshallableIn {
     }
 
     /**
-     * Reads bytes from the source into the provided {@code Bytes} object. This method allows for
-     * direct population of a {@code Bytes} instance without additional translation or processing.
+     * Appends bytes from the next document's current read position until the destination
+     * is full or the document's read limit is reached.
+     * For Wire read contexts, closing the read context consumes the document, including any
+     * uncopied suffix.
+     * To check the length before copying, open a {@link #readingDocument()} context,
+     * compare the wire bytes' remaining length with the destination's remaining write space,
+     * and copy manually within that context rather than nesting {@code readBytes}.
      *
-     * @param using The {@code Bytes} object to populate with read data.
-     * @return {@code true} if the reading operation was successful, otherwise {@code false}.
+     * @param using destination at its current write position
+     * @return {@code true} if a document was present, even if zero bytes fitted;
+     *         {@code false} if no document was present
      */
     default boolean readBytes(@NotNull Bytes<?> using) throws InvalidMarshallableException {
         try (@NotNull DocumentContext dc = readingDocument()) {
