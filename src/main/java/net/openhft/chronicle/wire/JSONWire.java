@@ -71,6 +71,25 @@ public class JSONWire extends TextWire {
     // Flag to indicate JSONL mode is active
     private boolean jsonlMode;
 
+    private boolean tagBinary = Jvm.getBoolean("wire.json.tagBinary");
+
+    /**
+     * Controls the explicit JSON wrapper for byte-valued fields on this wire.
+     * When enabled, every non-null {@code Bytes}, {@code BytesStore}, and {@code byte[]} value
+     * (including ASCII {@code BytesStore} values, and including when {@link #useTypes(boolean)}
+     * is also enabled) is emitted with the {@code @!binary} wrapper, while {@code text()} fields
+     * remain plain JSON strings. The initial setting comes from {@code wire.json.tagBinary} and
+     * defaults to {@code false} for backwards compatibility. Enable it only when all readers of
+     * the resulting records understand the {@code @!binary} wrapper.
+     *
+     * @param enabled whether to emit byte-valued fields with the explicit {@code @!binary} wrapper
+     * @return this wire
+     */
+    public JSONWire tagBinary(boolean enabled) {
+        tagBinary = enabled;
+        return this;
+    }
+
     /**
      * Default constructor, initializes with elastic bytes allocated on heap.
      */
@@ -1272,10 +1291,26 @@ public class JSONWire extends TextWire {
 
         @NotNull
         @Override
+        public JSONWire bytes(@Nullable BytesStore<?, ?> value) {
+            if (tagBinary && value != null)
+                return bytes("!binary", value.toByteArray());
+            return (JSONWire) super.bytes(value);
+        }
+
+        @NotNull
+        @Override
+        public JSONWire bytes(@NotNull String type, byte[] value) {
+            if (tagBinary && !useTypes && "!binary".equals(type))
+                return (JSONWire) marshallable(w -> w.write("@!binary").text(Base64.getEncoder().encodeToString(value)));
+            return (JSONWire) super.bytes(type, value);
+        }
+
+        @NotNull
+        @Override
         public JSONWire bytes(@NotNull String type, @Nullable BytesStore<?, ?> value) {
             if (value == null)
                 return (JSONWire) super.bytes(type, value);
-            return (JSONWire) bytes(type, value.toByteArray());
+            return bytes(type, value.toByteArray());
         }
 
         @SuppressWarnings("unchecked")
