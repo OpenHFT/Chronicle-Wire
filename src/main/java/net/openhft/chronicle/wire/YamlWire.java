@@ -279,6 +279,12 @@ public class YamlWire extends YamlWireOut<YamlWire> {
      * as a date/time, based on the YAML specification. If none of these interpretations is successful,
      * it returns the original string content.
      *
+     * <p>
+     * This describes current behaviour, not a commitment: for unquoted input, integer inference uses
+     * {@link Long#decode(String)} after preprocessing. For example, {@code 010} yields the Long 8,
+     * {@code -010} yields the Long -8, and {@code 0_17} yields the Long 15. An invalid octal integer
+     * such as {@code 08} falls through to the Double 8.0.
+     *
      * @param blockQuoteChar The block quote character (either ' or ") that initiated the string in YAML.
      * @param inputTextBuilder The StringBuilder containing the string to be interpreted.
      * @return An Object which might be a Long, Double, Date, Time or the original String itself

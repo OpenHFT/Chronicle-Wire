@@ -3193,6 +3193,11 @@ public class TextWire extends YamlWireOut<TextWire> {
          * The method supports various formats including long, double, {@link LocalTime},
          * {@link LocalDate}, and {@link ZonedDateTime}. If the string representation is not
          * recognizable as any of these formats, the original string is returned.
+         * <p>
+         * This describes current behaviour, not a commitment: integers are decoded with
+         * {@link Long#decode(String)}, so a leading {@code 0} means octal: {@code 010} is
+         * inferred as the Long 8, and {@code 08} as the Double 8.0. A typed read such as {@code int64()}
+         * of a digit-only leading-zero value (without {@code 0o}) is decimal and gives 10 and 8.
          *
          * @return The decoded number, date, time, or original string. Returns null if the
          *         string is either null or exceeds 40 characters in length.

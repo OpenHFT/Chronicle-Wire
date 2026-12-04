@@ -1210,6 +1210,14 @@ public class YamlTokeniser {
 
     /**
      * Parses the current block's content as a long. Handles octal numbers as well.
+     * <p>
+     * This describes current behaviour, not a commitment: an unsigned integer starting with {@code 0}
+     * followed by a digit, or with {@code 0o}, takes the octal path. For example, {@code 010} reads as 8
+     * and {@code 0o17} reads as 15. An invalid octal value such as {@code 08}, or an underscore-grouped
+     * octal spelling such as {@code 01_7}, {@code 0o1_7}, {@code 0o_17}, or {@code 0o17_}, throws
+     * {@link NumberFormatException}; a marshallable {@code long} field then takes its default.
+     * A leading sign or an underscore immediately after the initial zero takes the decimal path:
+     * {@code -010}, {@code +010} and {@code 0_17} read as -10, 10 and 17.
      *
      * @return the parsed long value.
      */
