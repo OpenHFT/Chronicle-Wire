@@ -2052,15 +2052,19 @@ public class BinaryWire extends AbstractWire implements Wire {
     }
 
     /**
-     * Reads a code from the byte storage without checks.
+     * Reads a code from the byte storage.
      * <p>
      * This method retrieves a code that indicates the format or type of the next data
      * to be read from the bytes storage.
      *
      * @return The code retrieved from the byte storage.
+     * @throws BufferUnderflowException if there is no byte left before the read limit, for example when a
+     *                                  message is truncated after a field name. The byte beyond the limit is not read.
      */
     int readCode() {
-        // Use unchecked method to read the next unsigned byte as code.
+        if (bytes.readRemaining() <= 0)
+            throw new DecoratedBufferUnderflowException("No value code to read, readPosition: " + bytes.readPosition() +
+                    ", readLimit: " + bytes.readLimit());
         return bytes.uncheckedReadUnsignedByte();
     }
 
@@ -3486,9 +3490,14 @@ public class BinaryWire extends AbstractWire implements Wire {
         @Override
         public WireIn bytes(@NotNull BytesOut<?> toBytes, boolean clearBytes) {
             long length = readLength();
+            long remaining = bytes.readRemaining();
             int code = readCode();
             if (clearBytes)
                 toBytes.clear();
+            // Never raise the readLimit past the real one: a truncated value must not borrow the following bytes.
+            if (length > remaining)
+                throw new DecoratedBufferUnderflowException("Length " + length + " exceeds the " + remaining +
+                        " bytes remaining before readLimit: " + bytes.readLimit());
             if (code == NULL) {
                 return BinaryWire.this;
             }
@@ -5059,6 +5068,10 @@ public class BinaryWire extends AbstractWire implements Wire {
         void consumeNext() throws InvalidMarshallableException {
             // Peek at the next byte to determine the code.
             int code = peekCode();
+
+            // Nothing left before the read limit, e.g. a field name without a value: there is nothing to skip.
+            if (code < 0)
+                return;
 
             // If the highest bit of the code isn't set, skip the current byte.
             if ((code & 0x80) == 0) {
