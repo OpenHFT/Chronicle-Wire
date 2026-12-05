@@ -1904,6 +1904,23 @@ public class WireMarshaller<T> {
         }
 
         @Override
+        protected void copy(Object from, Object to) throws IllegalAccessException {
+            if (from == to)
+                return;
+            Object source = field.get(from);
+            if (source == null) {
+                field.set(to, null);
+                return;
+            }
+            int length = Array.getLength(source);
+            // Always allocate a fresh copy rather than mutating any existing target array in place,
+            // because the existing reference may alias another field, receiver, or default template array.
+            Object copy = Array.newInstance(source.getClass().getComponentType(), length);
+            System.arraycopy(source, 0, copy, 0, length);
+            field.set(to, copy);
+        }
+
+        @Override
         public void getAsBytes(Object o, Bytes<?> bytes) {
             throw new UnsupportedOperationException();
         }
