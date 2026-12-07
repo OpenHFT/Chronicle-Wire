@@ -16,6 +16,7 @@ import net.openhft.chronicle.core.util.UnresolvedType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Type;
 import java.nio.BufferUnderflowException;
@@ -482,16 +483,20 @@ public class JSONWire extends TextWire {
      */
     private void copyQuote(WireOut destWire, int quoteChar, boolean inMap, boolean topLevel) throws InvalidMarshallableException {
         final StringBuilder sb = acquireStringBuilder();
-        // Extract the quoted text
-        while (bytes.readRemaining() > 0) {
-            int ch2 = bytes.readUnsignedByte();
-            if (ch2 == quoteChar)
-                break;
-            sb.append((char) ch2);
+        if (use8bit) {
+            // Extract the quoted text
+            while (bytes.readRemaining() > 0) {
+                int ch2 = bytes.readUnsignedByte();
+                if (ch2 == quoteChar)
+                    break;
+                sb.append((char) ch2);
 
-            // If an escape character is found, append the following character as well
-            if (ch2 == '\\')
-                sb.append((char) bytes.readUnsignedByte());
+                // If an escape character is found, append the following character as well
+                if (ch2 == '\\')
+                    sb.append((char) bytes.readUnsignedByte());
+            }
+        } else {
+            parseUtf8Until(sb, quoteChar == '"' ? getEscapingQuotes() : getEscapingSingleQuotes());
         }
 
         // Process any escaped characters within the text
@@ -671,13 +676,32 @@ public class JSONWire extends TextWire {
         }
     }
 
+    /**
+     * Decides whether {@code s} can be written directly as UTF-8 inside double quotes
+     * or must pass through {@link #escape0}.
+     * <p>
+     * Valid UTF-16 surrogate pairs in UTF-8 mode are emitted literally as standard 4-byte UTF-8
+     * (RFC 8259), while lone/unpaired surrogates continue to require <code>&#92;uXXXX</code> escaping.
+     */
     @NotNull
     @Override
     protected Quotes needsQuotes(@NotNull CharSequence s) {
-        for (int i = 0; i < s.length(); i++) {
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
             char ch = s.charAt(i);
             if (ch == '"' || ch < ' ' || ch == '\\')
                 return Quotes.DOUBLE;
+            if (use8bit && ch > 127)
+                return Quotes.DOUBLE;
+            if (Character.isHighSurrogate(ch)) {
+                if (i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    i++;
+                } else {
+                    return Quotes.DOUBLE;
+                }
+            } else if (Character.isLowSurrogate(ch)) {
+                return Quotes.DOUBLE;
+            }
         }
         return Quotes.NONE;
     }
@@ -686,7 +710,7 @@ public class JSONWire extends TextWire {
     void escape(@NotNull CharSequence s) {
         bytes.writeUnsignedByte('"');
         if (needsQuotes(s) == Quotes.NONE) {
-            bytes.appendUtf8(s);
+            appendJsonUtf8(s);
         } else {
             escape0(s, Quotes.DOUBLE);
         }
@@ -694,17 +718,102 @@ public class JSONWire extends TextWire {
     }
 
     /**
-     * Escapes special characters in a CharSequence as per JSON String encoding standards detailed in RFC 7159, Section 7.
-     * This ensures that the resulting string can be safely embedded within a JSON string while preserving its meaning.
-     * See <a href="https://www.rfc-editor.org/rfc/rfc7159#section-7">RFC 7159, Section 7</a> for more details.
+     * Writes {@code s} as standard RFC 8259 UTF-8, encoding valid UTF-16 surrogate pairs
+     * as 4-byte UTF-8 sequences rather than 6-byte CESU-8.
+     */
+    private void appendJsonUtf8(@NotNull CharSequence s) {
+        int len = s.length();
+        boolean hasSurrogate = false;
+        for (int i = 0; i < len; i++) {
+            if (Character.isSurrogate(s.charAt(i))) {
+                hasSurrogate = true;
+                break;
+            }
+        }
+        if (!hasSurrogate) {
+            bytes.appendUtf8(s);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            char ch = s.charAt(i);
+            if (Character.isHighSurrogate(ch) && i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                bytes.appendUtf8(Character.toCodePoint(ch, s.charAt(++i)));
+            } else {
+                bytes.appendUtf8(ch);
+            }
+        }
+    }
+
+    @Override
+    protected <ACS extends Appendable & CharSequence> void parseUtf8Until(@NotNull ACS destination,
+                                                                           @NotNull StopCharTester stopTester) {
+        AppendableUtil.setLength(destination, 0);
+        try {
+            while (bytes.readRemaining() > 0) {
+                int b1 = bytes.readUnsignedByte();
+                if (b1 < 0x80) {
+                    if (stopTester.isStopChar(b1))
+                        return;
+                    destination.append((char) b1);
+                } else if ((b1 & 0xE0) == 0xC0) {
+                    int b2 = readContinuationByte();
+                    char c = (char) (((b1 & 0x1F) << 6) | (b2 & 0x3F));
+                    if (stopTester.isStopChar(c))
+                        return;
+                    destination.append(c);
+                } else if ((b1 & 0xF0) == 0xE0) {
+                    int b2 = readContinuationByte();
+                    int b3 = readContinuationByte();
+                    char c = (char) (((b1 & 0x0F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F));
+                    if (stopTester.isStopChar(c))
+                        return;
+                    destination.append(c);
+                } else if ((b1 & 0xF8) == 0xF0) {
+                    int b2 = readContinuationByte();
+                    int b3 = readContinuationByte();
+                    int b4 = readContinuationByte();
+                    int cp = ((b1 & 0x07) << 18) | ((b2 & 0x3F) << 12) | ((b3 & 0x3F) << 6) | (b4 & 0x3F);
+                    if (cp < 0x10000 || cp > 0x10FFFF)
+                        throw new UTFDataFormatRuntimeException("Malformed 4-byte UTF-8 code point: 0x" + Integer.toHexString(cp));
+                    char high = Character.highSurrogate(cp);
+                    if (stopTester.isStopChar(high))
+                        return;
+                    if (destination instanceof Bytes<?>) {
+                        ((Bytes<?>) destination).appendUtf8(cp);
+                    } else {
+                        destination.append(high);
+                        destination.append(Character.lowSurrogate(cp));
+                    }
+                } else {
+                    throw new UTFDataFormatRuntimeException("Malformed UTF-8 lead byte: 0x" + Integer.toHexString(b1));
+                }
+            }
+        } catch (IOException e) {
+            throw new IORuntimeException(e);
+        }
+    }
+
+    private int readContinuationByte() {
+        if (bytes.readRemaining() == 0)
+            throw new UTFDataFormatRuntimeException("Truncated UTF-8 sequence");
+        int b = bytes.readUnsignedByte();
+        if ((b & 0xC0) != 0x80)
+            throw new UTFDataFormatRuntimeException("Malformed UTF-8 continuation byte: 0x" + Integer.toHexString(b));
+        return b;
+    }
+
+    /**
+     * Escapes special characters in a CharSequence as per JSON String encoding standards detailed in RFC 8259, Section 7.
+     * Valid UTF-16 surrogate pairs are emitted literally as standard 4-byte UTF-8 in UTF-8 mode,
+     * while lone/unpaired surrogates and control characters are escaped as <code>&#92;uXXXX</code>.
      *
      * @param s The CharSequence to escape.
      * @param quotes Specifies the type of quotes used in the CharSequence and guides escaping.
-     * @see <a href="https://www.rfc-editor.org/rfc/rfc7159#section-7">RFC 7159, Section 7</a>
      */
     @Override
     protected void escape0(@NotNull CharSequence s, @NotNull Quotes quotes) {
-        for (int i = 0; i < s.length(); i++) {
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
             char ch = s.charAt(i);
 
             // Switch on each character and apply the appropriate escape sequence
@@ -736,11 +845,14 @@ public class JSONWire extends TextWire {
                     bytes.writeUnsignedByte('\\').writeUnsignedByte(ch);
                     break;
                 default:
-                    // For characters outside the ASCII range, or control characters below ASCII 32, use Unicode escape
-                    if (ch < ' ' || ch > 127)
+                    if (!use8bit && Character.isHighSurrogate(ch) && i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                        bytes.appendUtf8(Character.toCodePoint(ch, s.charAt(++i)));
+                    } else if (ch < ' ' || ch > 127) {
+                        // Control characters, lone surrogates, and non-ASCII BMP characters inside escaped strings
                         appendU4(ch);
-                    else
+                    } else {
                         bytes.append(ch);
+                    }
                     break;
             }
         }

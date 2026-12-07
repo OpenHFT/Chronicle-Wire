@@ -1195,7 +1195,20 @@ public class TextWire extends YamlWireOut<TextWire> {
         if (use8bit)
             bytes.parse8bit(sb, stopTester);
         else
-            bytes.parseUtf8(sb, stopTester);
+            parseUtf8Until(sb, stopTester);
+    }
+
+    /**
+     * Parses UTF-8 text from {@link #bytes} into {@code destination} until {@code stopTester} matches.
+     * Subclasses such as {@link JSONWire} may override this to support full 4-byte UTF-8 sequences.
+     *
+     * @param destination target appendable cleared before writing
+     * @param stopTester  stop-character predicate
+     * @param <ACS>       appendable char-sequence type
+     */
+    protected <ACS extends Appendable & CharSequence> void parseUtf8Until(@NotNull ACS destination,
+                                                                           @NotNull StopCharTester stopTester) {
+        bytes.parseUtf8(destination, stopTester);
     }
 
     /**
@@ -1726,7 +1739,7 @@ public class TextWire extends YamlWireOut<TextWire> {
                 if (use8bit)
                     bytes.parse8bit(destination, quotes);  // Parse using 8-bit encoding
                 else
-                    bytes.parseUtf8(destination, quotes);  // Parse using UTF-8 encoding
+                    parseUtf8Until(destination, quotes);  // Parse using UTF-8 encoding
             } catch (UTFDataFormatRuntimeException e) {
                 throw classifyQuotedReadFailure(quote, start, e);
             }
