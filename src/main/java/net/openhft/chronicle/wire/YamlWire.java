@@ -1164,6 +1164,18 @@ public class YamlWire extends YamlWireOut<YamlWire> {
         anchorValues.clear();
     }
 
+    int saveTokeniserState() {
+        return yt.saveState();
+    }
+
+    void restoreTokeniserState(int mark) {
+        yt.restoreState(mark);
+    }
+
+    void releaseTokeniserState(int mark) {
+        yt.releaseState(mark);
+    }
+
     @Override
     public boolean hasMetaDataPrefix() {
         if (yt.current() == YamlToken.TAG

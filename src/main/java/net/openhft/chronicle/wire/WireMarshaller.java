@@ -1314,19 +1314,27 @@ public class WireMarshaller<T> {
                 if (overwrite && defaults != null)
                     copy(Objects.requireNonNull(defaults), o);
             } else {
-                long pos = read.wireIn().bytes().readPosition();
+                WireIn wireIn = read.wireIn();
+                long pos = wireIn.bytes().readPosition();
+                int yamlMark = wireIn instanceof YamlWire ? ((YamlWire) wireIn).saveTokeniserState() : -1;
                 try {
                     setValue(o, read, overwrite);
                 } catch (UnexpectedFieldHandlingException | ClassCastException | ClassNotFoundRuntimeException e) {
                     Jvm.rethrow(e);
                 } catch (Exception e) {
-                    read.wireIn().bytes().readPosition(pos);
+                    if (yamlMark >= 0)
+                        ((YamlWire) wireIn).restoreTokeniserState(yamlMark);
+                    else
+                        wireIn.bytes().readPosition(pos);
                     try (ScopedResource<StringBuilder> stlSb = Wires.acquireStringBuilderScoped()) {
                         StringBuilder sb = stlSb.get();
                         read.text(sb);
                         Jvm.warn().on(getClass(), "Failed to read '" + this.field.getName() + "' with '" + sb + "' taking default", e);
                     }
                     copy(defaults, o);
+                } finally {
+                    if (yamlMark >= 0)
+                        ((YamlWire) wireIn).releaseTokeniserState(yamlMark);
                 }
             }
         }
@@ -1494,7 +1502,9 @@ public class WireMarshaller<T> {
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) throws IllegalAccessException {
-            long pos = read.wireIn().bytes().readPosition();
+            WireIn wireIn = read.wireIn();
+            long pos = wireIn.bytes().readPosition();
+            int yamlMark = wireIn instanceof YamlWire ? ((YamlWire) wireIn).saveTokeniserState() : -1;
             try {
                 @Nullable Object using = ObjectUtils.isImmutable(type) == ObjectUtils.Immutability.NO ? field.get(o) : null;
 
@@ -1522,10 +1532,16 @@ public class WireMarshaller<T> {
             } catch (UnexpectedFieldHandlingException | ClassCastException | ClassNotFoundRuntimeException e) {
                 Jvm.rethrow(e);
             } catch (Exception e) {
-                read.wireIn().bytes().readPosition(pos);
+                if (yamlMark >= 0)
+                    ((YamlWire) wireIn).restoreTokeniserState(yamlMark);
+                else
+                    wireIn.bytes().readPosition(pos);
                 Jvm.warn().on(getClass(), "Unable to parse field: " + field.getName() + ", as a marshallable as it is " + read.objectBestEffort(), e);
                 if (overwrite)
                     field.set(o, ObjectUtils.defaultValue(field.getType()));
+            } finally {
+                if (yamlMark >= 0)
+                    ((YamlWire) wireIn).releaseTokeniserState(yamlMark);
             }
         }
 

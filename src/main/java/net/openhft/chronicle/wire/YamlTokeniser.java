@@ -13,6 +13,7 @@ import net.openhft.chronicle.core.scoped.ScopedResourcePool;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -83,6 +84,10 @@ public class YamlTokeniser {
     private YamlToken last = YamlToken.STREAM_START;
     private long emptyValuePosition = -1;
 
+    // Reusable LIFO stack of state snapshots to avoid per-field allocations on YamlWire reads
+    private State[] savedStates;
+    private int savedStateDepth;
+
     /**
      * Constructs a new YAML tokenizer with the specified input.
      *
@@ -121,6 +126,7 @@ public class YamlTokeniser {
         emptyValuePosition = -1;
         pushed.clear();
         last = YamlToken.STREAM_START;
+        releaseState(0);
         pushContext0(YamlToken.STREAM_START, NO_INDENT);
     }
 
@@ -1342,6 +1348,171 @@ public class YamlTokeniser {
     public void rereadFrom(long offset) {
         lineStart = offset;
         pushed.clear();
+    }
+
+    /**
+     * Captures a snapshot of the tokeniser and underlying input position into a reusable
+     * depth-indexed slot so a failed field read can rewind both together without allocating
+     * on steady-state reads. Every call must be paired with {@link #releaseState(int)} in a
+     * {@code finally} block.
+     *
+     * @return the snapshot mark to pass to {@link #restoreState(int)} and {@link #releaseState(int)}
+     */
+    int saveState() {
+        int mark = savedStateDepth;
+        if (savedStates == null) {
+            savedStates = new State[4];
+        } else if (mark >= savedStates.length) {
+            savedStates = Arrays.copyOf(savedStates, savedStates.length * 2);
+        }
+        State state = savedStates[mark];
+        if (state == null) {
+            state = new State();
+            savedStates[mark] = state;
+        }
+        state.capture(this);
+        savedStateDepth = mark + 1;
+        return mark;
+    }
+
+    /**
+     * Restores the tokeniser and underlying input position from the snapshot captured at {@code mark}.
+     *
+     * @param mark the snapshot mark returned by {@link #saveState()}
+     */
+    void restoreState(int mark) {
+        State state = savedStates[mark];
+        if (in != null)
+            in.readPosition(state.readPosition);
+        lineStart = state.lineStart;
+        blockStart = state.blockStart;
+        blockEnd = state.blockEnd;
+        flowDepth = state.flowDepth;
+        blockQuote = state.blockQuote;
+        hasSequenceEntry = state.hasSequenceEntry;
+        lastKeyPosition = state.lastKeyPosition;
+        last = state.last;
+        while (!contexts.isEmpty()) {
+            YTContext old = contexts.remove(contexts.size() - 1);
+            old.keys = null;
+            freeContexts.add(old);
+        }
+        for (int i = 0; i < state.contextCount; i++) {
+            YTContext ctx = freeContexts.isEmpty() ? new YTContext() : freeContexts.remove(freeContexts.size() - 1);
+            ctx.token = state.contextTokens[i];
+            ctx.indent = state.contextIndents[i];
+            ctx.keys = state.contextKeys[i];
+            contexts.add(ctx);
+        }
+        pushed.clear();
+        for (int i = 0; i < state.pushedCount; i++)
+            pushed.add(state.pushed[i]);
+        if (state.tempLength > 0) {
+            if (temp == null)
+                temp = Bytes.allocateElasticOnHeap();
+            else
+                temp.clear();
+            temp.write(state.tempBytes, 0, state.tempLength);
+            temp.readPosition(0);
+        } else if (temp != null) {
+            temp.clear();
+        }
+    }
+
+    /**
+     * Releases the reusable snapshot slot at {@code mark} and any nested slots above it.
+     *
+     * @param mark the snapshot mark returned by {@link #saveState()}
+     */
+    void releaseState(int mark) {
+        if (savedStates != null) {
+            for (int i = mark; i < savedStateDepth; i++) {
+                State state = savedStates[i];
+                if (state != null)
+                    state.clearRefs();
+            }
+        }
+        if (mark < savedStateDepth)
+            savedStateDepth = mark;
+    }
+
+    static final class State {
+        long readPosition;
+        long lineStart;
+        long blockStart;
+        long blockEnd;
+        int flowDepth;
+        char blockQuote;
+        boolean hasSequenceEntry;
+        long lastKeyPosition;
+        YamlToken last;
+        int contextCount;
+        YamlToken[] contextTokens = new YamlToken[8];
+        int[] contextIndents = new int[8];
+        YamlKeys[] contextKeys = new YamlKeys[8];
+        int pushedCount;
+        YamlToken[] pushed = new YamlToken[4];
+        int tempLength;
+        byte[] tempBytes;
+
+        void capture(@NotNull YamlTokeniser yt) {
+            readPosition = yt.in == null ? 0 : yt.in.readPosition();
+            lineStart = yt.lineStart;
+            blockStart = yt.blockStart;
+            blockEnd = yt.blockEnd;
+            flowDepth = yt.flowDepth;
+            blockQuote = yt.blockQuote;
+            hasSequenceEntry = yt.hasSequenceEntry;
+            lastKeyPosition = yt.lastKeyPosition;
+            last = yt.last;
+
+            int ctxCount = yt.contexts.size();
+            if (ctxCount > contextTokens.length) {
+                int newLen = Math.max(ctxCount, contextTokens.length * 2);
+                contextTokens = new YamlToken[newLen];
+                contextIndents = new int[newLen];
+                contextKeys = new YamlKeys[newLen];
+            }
+            for (int i = 0; i < ctxCount; i++) {
+                YTContext ctx = yt.contexts.get(i);
+                contextTokens[i] = ctx.token;
+                contextIndents[i] = ctx.indent;
+                contextKeys[i] = ctx.keys;
+            }
+            contextCount = ctxCount;
+
+            int pCount = yt.pushed.size();
+            if (pCount > pushed.length)
+                pushed = new YamlToken[Math.max(pCount, pushed.length * 2)];
+            for (int i = 0; i < pCount; i++)
+                pushed[i] = yt.pushed.get(i);
+            pushedCount = pCount;
+
+            if (yt.blockEnd < 0 && yt.temp != null) {
+                long rem = yt.temp.readRemaining();
+                if (rem > 0) {
+                    int len = (int) rem;
+                    if (tempBytes == null || tempBytes.length < len)
+                        tempBytes = new byte[Math.max(len, 64)];
+                    long pos = yt.temp.readPosition();
+                    for (int i = 0; i < len; i++)
+                        tempBytes[i] = yt.temp.readByte(pos + i);
+                    tempLength = len;
+                } else {
+                    tempLength = 0;
+                }
+            } else {
+                tempLength = 0;
+            }
+        }
+
+        void clearRefs() {
+            for (int i = 0; i < contextCount; i++)
+                contextKeys[i] = null;
+            contextCount = 0;
+            pushedCount = 0;
+            tempLength = 0;
+        }
     }
 
     /**
