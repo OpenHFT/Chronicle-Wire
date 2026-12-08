@@ -297,7 +297,8 @@ public enum WireType implements Function<Bytes<?>, Wire>, LicenceCheck {
     },
     /**
      * Raw binary wire format with minimal metadata. Ideal for fixed-layout
-     * data and offers the highest performance.
+     * data and offers the highest performance. Text defaults to 8-bit encoding
+     * unless {@value RawWire#UTF8_DEFAULT_PROPERTY} is enabled to opt in to UTF-8.
      */
     RAW {
         @NotNull

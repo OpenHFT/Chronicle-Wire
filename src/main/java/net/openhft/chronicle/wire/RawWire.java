@@ -8,6 +8,7 @@ import net.openhft.chronicle.bytes.ref.BinaryIntArrayReference;
 import net.openhft.chronicle.bytes.ref.BinaryIntReference;
 import net.openhft.chronicle.bytes.ref.BinaryLongArrayReference;
 import net.openhft.chronicle.bytes.ref.BinaryLongReference;
+import net.openhft.chronicle.core.Jvm;
 import net.openhft.chronicle.core.Maths;
 import net.openhft.chronicle.core.io.IORuntimeException;
 import net.openhft.chronicle.core.io.InvalidMarshallableException;
@@ -23,13 +24,19 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.lang.reflect.Type;
 import java.nio.BufferUnderflowException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.*;
 
 /**
@@ -44,6 +51,16 @@ import java.util.function.*;
  */
 @SuppressWarnings({"rawtypes", "unchecked", "this-escape"})
 public class RawWire extends AbstractWire implements Wire {
+
+    /**
+     * System property enabling UTF-8 as the default text encoding for {@link #RawWire()},
+     * {@link #RawWire(Bytes)}, and {@link WireType#RAW}. Defaults to {@code false} to
+     * preserve 8-bit compatibility in the current release line; planned to become the
+     * default in a future version.
+     */
+    public static final String UTF8_DEFAULT_PROPERTY = "wire.raw.utf8Default";
+
+    private static final Set<String> WARNED_INVALID_UTF8_DEFAULT = ConcurrentHashMap.newKeySet();
 
     // Output mechanism for writing raw values
     private final RawValueOut valueOut = new RawValueOut();
@@ -61,30 +78,107 @@ public class RawWire extends AbstractWire implements Wire {
 
     /**
      * Creates a {@code RawWire} backed by an elastic on-heap buffer. Strings
-     * are encoded using 8-bit length prefixes.
+     * default to 8-bit encoding unless {@value #UTF8_DEFAULT_PROPERTY} is enabled,
+     * in which case UTF-8 with a stop-bit byte length is used.
      */
     public RawWire() {
         this(Bytes.allocateElasticOnHeap());
     }
+
     /**
-     * Creates a {@code RawWire} backed by the given buffer. Strings are encoded
-     * using 8-bit length prefixes.
+     * Creates a {@code RawWire} backed by the given buffer. Strings default to
+     * 8-bit encoding unless {@value #UTF8_DEFAULT_PROPERTY} is enabled, in which
+     * case UTF-8 with a stop-bit byte length is used.
      *
      * @param bytes the {@link Bytes} store to read from and write to
      */
     public RawWire(@NotNull Bytes<?> bytes) {
-        this(bytes, true);
+        this(bytes, !utf8Default());
     }
 
     /**
      * Creates a new instance with explicit control over text encoding.
      *
      * @param bytes   the underlying buffer
-     * @param use8bit when {@code true}, text is written with 8-bit length
-     *                prefixes, otherwise UTF-8 with stop-bit lengths is used
+     * @param use8bit {@code true} for single-byte 8-bit text, {@code false} for UTF-8.
+     *                Both modes use a stop-bit byte length. Select the mode used by the writer.
      */
     public RawWire(@NotNull Bytes<?> bytes, boolean use8bit) {
         super(bytes, use8bit);
+    }
+
+    static boolean utf8Default() {
+        String raw = System.getProperty(UTF8_DEFAULT_PROPERTY);
+        if (raw == null)
+            return false;
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (value.isEmpty() || "true".equals(value) || "t".equals(value) || "yes".equals(value)
+                || "y".equals(value) || "on".equals(value) || "1".equals(value))
+            return true;
+        if ("false".equals(value) || "f".equals(value) || "no".equals(value)
+                || "n".equals(value) || "off".equals(value) || "0".equals(value))
+            return false;
+        if (WARNED_INVALID_UTF8_DEFAULT.add(raw)) {
+            Jvm.warn().on(RawWire.class, "Invalid boolean value '" + raw + "' for system property "
+                    + UTF8_DEFAULT_PROPERTY + "; using default false");
+        }
+        return false;
+    }
+
+    private void writeRawText(@Nullable CharSequence text) {
+        if (use8bit) {
+            bytes.write8bit(text);
+        } else if (requiresStandardEncoder(text)) {
+            // Standard UTF-8 joins surrogate pairs into 4-byte sequences and replaces isolated halves.
+            byte[] encoded = text.toString().getBytes(StandardCharsets.UTF_8);
+            bytes.writeStopBit(encoded.length);
+            bytes.write(encoded);
+        } else {
+            bytes.writeUtf8(text);
+        }
+    }
+
+    private static boolean requiresStandardEncoder(@Nullable CharSequence text) {
+        if (text == null || text instanceof BytesStore)
+            return false;
+        if (text instanceof String && Jvm.isJava9Plus())
+            return Jvm.maxDirectMemory() == 0 || StringUtils.getStringCoder((String) text) != 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.isSurrogate(text.charAt(i)))
+                return true;
+        }
+        return false;
+    }
+
+    // Older Bytes readers accept historical surrogate encoding, but reject 4-byte UTF-8.
+    private String readStandardUtf8(long start, UTFDataFormatRuntimeException failure) {
+        long failurePosition = bytes.readPosition();
+        bytes.readPosition(start);
+        int length = Maths.toUInt31(bytes.readStopBit());
+        if (length > bytes.readRemaining())
+            throw new BufferUnderflowException();
+        byte[] encoded = new byte[length];
+        bytes.read(encoded);
+        try {
+            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(encoded)).toString();
+        } catch (CharacterCodingException e) {
+            bytes.readPosition(failurePosition);
+            throw failure;
+        }
+    }
+
+    private boolean readRawText(@NotNull StringBuilder target) {
+        if (use8bit)
+            return bytes.read8bit(target);
+        long start = bytes.readPosition();
+        try {
+            return bytes.readUtf8(target);
+        } catch (UTFDataFormatRuntimeException e) {
+            String value = readStandardUtf8(start, e);
+            target.setLength(0);
+            target.append(value);
+            return true;
+        }
     }
 
     @Override
@@ -211,10 +305,7 @@ public class RawWire extends AbstractWire implements Wire {
     @NotNull
     @Override
     public ValueIn readEventName(@NotNull StringBuilder name) {
-        if (use8bit)
-            bytes.read8bit(name);
-        else
-            bytes.readUtf8(name);
+        readRawText(name);
         lastSB = null;
         return valueIn;
     }
@@ -302,10 +393,7 @@ public class RawWire extends AbstractWire implements Wire {
     @NotNull
     @Override
     public ValueOut writeEventName(@NotNull CharSequence name) {
-        if (use8bit)
-            bytes.write8bit(name);
-        else
-            bytes.writeUtf8(name);
+        writeRawText(name);
         return valueOut;
     }
 
@@ -407,10 +495,7 @@ public class RawWire extends AbstractWire implements Wire {
         @NotNull
         @Override
         public WireOut text(@Nullable CharSequence s) {
-            if (use8bit)
-                bytes.write8bit(s);
-            else
-                bytes.writeUtf8(s);
+            writeRawText(s);
             return RawWire.this;
         }
 
@@ -758,8 +843,7 @@ public class RawWire extends AbstractWire implements Wire {
         @NotNull
         @Override
         public WireOut object(@Nullable Object o) {
-            bytes.writeUtf8(o == null ? null : o.toString());
-            return RawWire.this;
+            return text(o == null ? null : o.toString());
         }
 
         @NotNull
@@ -836,16 +920,20 @@ public class RawWire extends AbstractWire implements Wire {
         @Nullable
         @Override
         public String text() {
-            return use8bit ? bytes.readUtf8() : bytes.read8bit();
+            if (use8bit)
+                return bytes.read8bit();
+            long start = bytes.readPosition();
+            try {
+                return bytes.readUtf8();
+            } catch (UTFDataFormatRuntimeException e) {
+                return readStandardUtf8(start, e);
+            }
         }
 
         @Nullable
         @Override
         public StringBuilder textTo(@NotNull StringBuilder s) {
-            if (use8bit)
-                return bytes.read8bit(s) ? s : null;
-            else
-                return bytes.readUtf8(s) ? s : null;
+            return readRawText(s) ? s : null;
         }
 
         @Nullable
@@ -853,8 +941,18 @@ public class RawWire extends AbstractWire implements Wire {
         public Bytes<?> textTo(@NotNull Bytes<?> s) {
             if (use8bit)
                 return bytes.read8bit(s) ? s : null;
-            else
-                return bytes.readUtf8(s) ? s : null;
+            s.readPositionRemaining(0, 0);
+            try (ScopedResource<StringBuilder> scratch = Wires.acquireStringBuilderScoped()) {
+                StringBuilder decoded = scratch.get();
+                if (!readRawText(decoded))
+                    return null;
+                for (int i = 0; i < decoded.length(); ) {
+                    int cp = Character.codePointAt(decoded, i);
+                    s.appendUtf8(cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE ? '?' : cp);
+                    i += Character.charCount(cp);
+                }
+                return s;
+            }
         }
 
         @Override

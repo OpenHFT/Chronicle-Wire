@@ -60,6 +60,11 @@ Useful for in depth debugging of dynamic code generation.
 | Generated `MethodWriter` proxies will have their package name prefixed, aiding in debugging generated classes.
 | `Wires.PREPEND_PACKAGE`
 
+| `wire.raw.utf8Default`
+| `false`
+| Opts in to UTF-8 as the default text encoding for `RawWire()`, `RawWire(Bytes)`, and `WireType.RAW`. When `false` (default), 8-bit text encoding is preserved for compatibility with existing readers; UTF-8 is planned to become the default in a future version. Accepts `true`/`t`/`yes`/`y`/`on`/`1` (or empty) and `false`/`f`/`no`/`n`/`off`/`0` (case-insensitive, trimmed); invalid values log a warning once per distinct value and fall back to `false`.
+| `RawWire.UTF8_DEFAULT_PROPERTY`
+
 | `wire.testAsYaml`
 | `false`
 | Makes `WireType.TEXT.apply(bytes)` use the YAML wire implementation for callers of the TEXT factory.
