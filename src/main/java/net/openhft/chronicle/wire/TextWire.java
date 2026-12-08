@@ -2132,7 +2132,7 @@ public class TextWire extends YamlWireOut<TextWire> {
         @Override
         public <T> WireIn int8(@NotNull T t, @NotNull ObjByteConsumer<T> tb) {
             consumePadding();
-            tb.accept(t, (byte) getALong());
+            tb.accept(t, (byte) NumericRangeChecks.check(getALong(), Byte.MIN_VALUE, Byte.MAX_VALUE, "byte"));
             return TextWire.this;
         }
 
@@ -2140,7 +2140,7 @@ public class TextWire extends YamlWireOut<TextWire> {
         @Override
         public <T> WireIn uint8(@NotNull T t, @NotNull ObjShortConsumer<T> ti) {
             consumePadding();
-            ti.accept(t, (short) getALong());
+            ti.accept(t, (short) NumericRangeChecks.check(getALong(), 0, 0xFF, "an unsigned 8-bit int"));
             return TextWire.this;
         }
 
@@ -2148,7 +2148,7 @@ public class TextWire extends YamlWireOut<TextWire> {
         @Override
         public <T> WireIn int16(@NotNull T t, @NotNull ObjShortConsumer<T> ti) {
             consumePadding();
-            ti.accept(t, (short) getALong());
+            ti.accept(t, (short) NumericRangeChecks.check(getALong(), Short.MIN_VALUE, Short.MAX_VALUE, "short"));
             return TextWire.this;
         }
 
@@ -2156,7 +2156,7 @@ public class TextWire extends YamlWireOut<TextWire> {
         @Override
         public <T> WireIn uint16(@NotNull T t, @NotNull ObjIntConsumer<T> ti) {
             consumePadding();
-            ti.accept(t, (int) getALong());
+            ti.accept(t, (int) NumericRangeChecks.check(getALong(), 0, 0xFFFF, "an unsigned 16-bit int"));
             return TextWire.this;
         }
 
@@ -2164,7 +2164,7 @@ public class TextWire extends YamlWireOut<TextWire> {
         @Override
         public <T> WireIn int32(@NotNull T t, @NotNull ObjIntConsumer<T> ti) {
             consumePadding();
-            ti.accept(t, (int) int64());
+            ti.accept(t, (int) NumericRangeChecks.check(int64(), Integer.MIN_VALUE, Integer.MAX_VALUE, "int"));
             return TextWire.this;
         }
 
@@ -2229,7 +2229,7 @@ public class TextWire extends YamlWireOut<TextWire> {
         @Override
         public <T> WireIn uint32(@NotNull T t, @NotNull ObjLongConsumer<T> tl) {
             consumePadding();
-            tl.accept(t, getALong());
+            tl.accept(t, NumericRangeChecks.check(getALong(), 0, 0xFFFFFFFFL, "an unsigned 32-bit int"));
             return TextWire.this;
         }
 
@@ -2980,9 +2980,10 @@ public class TextWire extends YamlWireOut<TextWire> {
         @Override
         public int uint16() {
             long l = int64();
-            if (l > Integer.MAX_VALUE || l < 0)
-                throw new IllegalStateException("value=" + l + ", is greater or less than Integer" +
-                        ".MAX_VALUE/ZERO");
+            long max = NumericRangeChecks.CHECK_NARROW_READ_RANGE ? 0xFFFFL : Integer.MAX_VALUE;
+            if (l > max || l < 0)
+                throw new IllegalStateException("value=" + l + ", is greater or less than " +
+                        (NumericRangeChecks.CHECK_NARROW_READ_RANGE ? "0xFFFF/ZERO" : "Integer.MAX_VALUE/ZERO"));
             return (int) l;
         }
 

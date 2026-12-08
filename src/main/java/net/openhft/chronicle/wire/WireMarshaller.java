@@ -1309,6 +1309,10 @@ public class WireMarshaller<T> {
          * @throws IllegalAccessException       if reflection fails
          * @throws InvalidMarshallableException on parsing error
          */
+        protected boolean isNarrowNumericField() {
+            return false;
+        }
+
         protected void readValue(Object o, Object defaults, ValueIn read, boolean overwrite) throws IllegalAccessException, InvalidMarshallableException {
             if (!read.isPresent()) {
                 if (overwrite && defaults != null)
@@ -1321,22 +1325,32 @@ public class WireMarshaller<T> {
                     setValue(o, read, overwrite);
                 } catch (UnexpectedFieldHandlingException | ClassCastException | ClassNotFoundRuntimeException e) {
                     Jvm.rethrow(e);
+                } catch (IllegalStateException e) {
+                    if (NumericRangeChecks.CHECK_NARROW_READ_RANGE
+                            && (isNarrowNumericField() || e instanceof NumericRangeChecks.NarrowReadRangeException))
+                        throw NumericRangeChecks.propagate(e);
+                    recoverReadValue(o, defaults, read, wireIn, pos, yamlMark, e);
                 } catch (Exception e) {
-                    if (yamlMark >= 0)
-                        ((YamlWire) wireIn).restoreTokeniserState(yamlMark);
-                    else
-                        wireIn.bytes().readPosition(pos);
-                    try (ScopedResource<StringBuilder> stlSb = Wires.acquireStringBuilderScoped()) {
-                        StringBuilder sb = stlSb.get();
-                        read.text(sb);
-                        Jvm.warn().on(getClass(), "Failed to read '" + this.field.getName() + "' with '" + sb + "' taking default", e);
-                    }
-                    copy(defaults, o);
+                    recoverReadValue(o, defaults, read, wireIn, pos, yamlMark, e);
                 } finally {
                     if (yamlMark >= 0)
                         ((YamlWire) wireIn).releaseTokeniserState(yamlMark);
                 }
             }
+        }
+
+        private void recoverReadValue(Object o, Object defaults, ValueIn read, WireIn wireIn,
+                                      long pos, int yamlMark, Exception e) throws IllegalAccessException {
+            if (yamlMark >= 0)
+                ((YamlWire) wireIn).restoreTokeniserState(yamlMark);
+            else
+                wireIn.bytes().readPosition(pos);
+            try (ScopedResource<StringBuilder> stlSb = Wires.acquireStringBuilderScoped()) {
+                StringBuilder sb = stlSb.get();
+                read.text(sb);
+                Jvm.warn().on(getClass(), "Failed to read '" + this.field.getName() + "' with '" + sb + "' taking default", e);
+            }
+            copy(defaults, o);
         }
 
         /**
@@ -1501,6 +1515,11 @@ public class WireMarshaller<T> {
         }
 
         @Override
+        protected boolean isNarrowNumericField() {
+            return type == Byte.class || type == Short.class || type == Integer.class;
+        }
+
+        @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) throws IllegalAccessException {
             WireIn wireIn = read.wireIn();
             long pos = wireIn.bytes().readPosition();
@@ -1513,7 +1532,8 @@ public class WireMarshaller<T> {
                     object = read.object(using, type, false);
                 } catch (Exception e) {
                     // "Unhandled" Abstract classes that are not types should be null (Enums are abstract classes in Java but should not be null here)
-                    if (using == null &&
+                    if (!(e instanceof NumericRangeChecks.NarrowReadRangeException) &&
+                            using == null &&
                             Modifier.isAbstract(type.getModifiers()) &&
                             !Modifier.isInterface(type.getModifiers()) &&
                             !type.isEnum() &&
@@ -1531,18 +1551,28 @@ public class WireMarshaller<T> {
 
             } catch (UnexpectedFieldHandlingException | ClassCastException | ClassNotFoundRuntimeException e) {
                 Jvm.rethrow(e);
+            } catch (IllegalStateException e) {
+                if (NumericRangeChecks.CHECK_NARROW_READ_RANGE
+                        && (isNarrowNumericField() || e instanceof NumericRangeChecks.NarrowReadRangeException))
+                    throw NumericRangeChecks.propagate(e);
+                recoverObjectValue(o, read, overwrite, wireIn, pos, yamlMark, e);
             } catch (Exception e) {
-                if (yamlMark >= 0)
-                    ((YamlWire) wireIn).restoreTokeniserState(yamlMark);
-                else
-                    wireIn.bytes().readPosition(pos);
-                Jvm.warn().on(getClass(), "Unable to parse field: " + field.getName() + ", as a marshallable as it is " + read.objectBestEffort(), e);
-                if (overwrite)
-                    field.set(o, ObjectUtils.defaultValue(field.getType()));
+                recoverObjectValue(o, read, overwrite, wireIn, pos, yamlMark, e);
             } finally {
                 if (yamlMark >= 0)
                     ((YamlWire) wireIn).releaseTokeniserState(yamlMark);
             }
+        }
+
+        private void recoverObjectValue(Object o, @NotNull ValueIn read, boolean overwrite, WireIn wireIn,
+                                        long pos, int yamlMark, Exception e) throws IllegalAccessException {
+            if (yamlMark >= 0)
+                ((YamlWire) wireIn).restoreTokeniserState(yamlMark);
+            else
+                wireIn.bytes().readPosition(pos);
+            Jvm.warn().on(getClass(), "Unable to parse field: " + field.getName() + ", as a marshallable as it is " + read.objectBestEffort(), e);
+            if (overwrite)
+                field.set(o, ObjectUtils.defaultValue(field.getType()));
         }
 
         @Override
@@ -2676,6 +2706,11 @@ public class WireMarshaller<T> {
         }
 
         @Override
+        protected boolean isNarrowNumericField() {
+            return true;
+        }
+
+        @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
             unsafePutByte(o, offset, read.int8());
         }
@@ -2711,6 +2746,11 @@ public class WireMarshaller<T> {
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, Object previous) {
             write.int16(unsafeGetShort(o, offset));
+        }
+
+        @Override
+        protected boolean isNarrowNumericField() {
+            return true;
         }
 
         @Override
@@ -2812,6 +2852,11 @@ public class WireMarshaller<T> {
                 write.int32(unsafeGetInt(o, offset));
             else
                 write.int32(unsafeGetInt(o, offset), unsafeGetInt(previous, offset));
+        }
+
+        @Override
+        protected boolean isNarrowNumericField() {
+            return true;
         }
 
         @Override

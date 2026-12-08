@@ -5,12 +5,14 @@ package net.openhft.chronicle.wire;
 
 import com.sun.management.ThreadMXBean;
 import net.openhft.chronicle.bytes.Bytes;
+import net.openhft.chronicle.core.Jvm;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import java.lang.management.ManagementFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class YamlFieldFallbackTest {
 
@@ -35,17 +37,24 @@ class YamlFieldFallbackTest {
 
     @Test
     void yamlFlowOverflowPreservesDefaultAndFollowingField() {
+        boolean strict = Jvm.getBoolean("wire.checkNarrowReadRange");
         Quantity ok = WireType.YAML_ONLY.fromString(Quantity.class, "{\"quantity\":100,\"next\":7}");
         assertEquals(100, ok.quantity);
         assertEquals(7, ok.next);
 
-        Quantity overflow = WireType.YAML_ONLY.fromString(Quantity.class, "{\"quantity\":300,\"next\":7}");
-        assertEquals(23, overflow.quantity);
-        assertEquals(7, overflow.next);
+        if (strict) {
+            assertThrows(IllegalStateException.class,
+                    () -> WireType.YAML_ONLY.fromString(Quantity.class, "{\"quantity\":300,\"next\":7}"));
+        } else {
+            Quantity overflow = WireType.YAML_ONLY.fromString(Quantity.class, "{\"quantity\":300,\"next\":7}");
+            assertEquals(23, overflow.quantity);
+            assertEquals(7, overflow.next);
+        }
     }
 
     @Test
     void yamlBlockOverflowPreservesDefaultAndFollowingField() {
+        boolean strict = Jvm.getBoolean("wire.checkNarrowReadRange");
         Bytes<?> validBytes = Bytes.from("quantity: 100\nnext: 7\n");
         try {
             Quantity ok = new Quantity();
@@ -59,9 +68,15 @@ class YamlFieldFallbackTest {
         Bytes<?> overflowBytes = Bytes.from("quantity: 300\nnext: 7\n");
         try {
             Quantity overflow = new Quantity();
-            overflow.readMarshallable(WireType.YAML_ONLY.apply(overflowBytes));
-            assertEquals(23, overflow.quantity);
-            assertEquals(7, overflow.next);
+            if (strict) {
+                assertThrows(IllegalStateException.class,
+                        () -> overflow.readMarshallable(WireType.YAML_ONLY.apply(overflowBytes)));
+                assertEquals(23, overflow.quantity);
+            } else {
+                overflow.readMarshallable(WireType.YAML_ONLY.apply(overflowBytes));
+                assertEquals(23, overflow.quantity);
+                assertEquals(7, overflow.next);
+            }
         } finally {
             overflowBytes.releaseLast();
         }
@@ -69,14 +84,21 @@ class YamlFieldFallbackTest {
 
     @Test
     void yamlMultipleNarrowOverflowsPreserveFollowingField() {
+        boolean strict = Jvm.getBoolean("wire.checkNarrowReadRange");
         Bytes<?> bytes = Bytes.from("b: 300\ns: 40000\ni: 3000000000\ntail: 7\n");
         try {
             NarrowFields fields = new NarrowFields();
-            fields.readMarshallable(WireType.YAML_ONLY.apply(bytes));
-            assertEquals(23, fields.b);
-            assertEquals(45, fields.s);
-            assertEquals(67, fields.i);
-            assertEquals(7, fields.tail);
+            if (strict) {
+                assertThrows(IllegalStateException.class,
+                        () -> fields.readMarshallable(WireType.YAML_ONLY.apply(bytes)));
+                assertEquals(23, fields.b);
+            } else {
+                fields.readMarshallable(WireType.YAML_ONLY.apply(bytes));
+                assertEquals(23, fields.b);
+                assertEquals(45, fields.s);
+                assertEquals(67, fields.i);
+                assertEquals(7, fields.tail);
+            }
         } finally {
             bytes.releaseLast();
         }
@@ -84,23 +106,36 @@ class YamlFieldFallbackTest {
 
     @Test
     void yamlNestedDtoFieldFallbackPreservesInnerAndOuterSiblings() {
-        NestedQuantity flow = WireType.YAML_ONLY.fromString(
-                NestedQuantity.class,
-                "{\"inner\":{\"quantity\":300,\"next\":7},\"boxed\":300,\"outerByte\":300,\"after\":99}");
-        assertEquals(23, flow.inner.quantity);
-        assertEquals(7, flow.inner.next);
-        assertEquals(11, flow.outerByte);
-        assertEquals(99, flow.after);
+        boolean strict = Jvm.getBoolean("wire.checkNarrowReadRange");
+        if (strict) {
+            assertThrows(IllegalStateException.class, () -> WireType.YAML_ONLY.fromString(
+                    NestedQuantity.class,
+                    "{\"inner\":{\"quantity\":300,\"next\":7},\"boxed\":300,\"outerByte\":300,\"after\":99}"));
+        } else {
+            NestedQuantity flow = WireType.YAML_ONLY.fromString(
+                    NestedQuantity.class,
+                    "{\"inner\":{\"quantity\":300,\"next\":7},\"boxed\":300,\"outerByte\":300,\"after\":99}");
+            assertEquals(23, flow.inner.quantity);
+            assertEquals(7, flow.inner.next);
+            assertEquals(11, flow.outerByte);
+            assertEquals(99, flow.after);
+        }
 
         Bytes<?> blockBytes = Bytes.from(
                 "inner:\n  quantity: 300\n  next: 7\nboxed: 300\nouterByte: 300\nafter: 99\n");
         try {
             NestedQuantity block = new NestedQuantity();
-            block.readMarshallable(WireType.YAML_ONLY.apply(blockBytes));
-            assertEquals(23, block.inner.quantity);
-            assertEquals(7, block.inner.next);
-            assertEquals(11, block.outerByte);
-            assertEquals(99, block.after);
+            if (strict) {
+                assertThrows(IllegalStateException.class,
+                        () -> block.readMarshallable(WireType.YAML_ONLY.apply(blockBytes)));
+                assertEquals(23, block.inner.quantity);
+            } else {
+                block.readMarshallable(WireType.YAML_ONLY.apply(blockBytes));
+                assertEquals(23, block.inner.quantity);
+                assertEquals(7, block.inner.next);
+                assertEquals(11, block.outerByte);
+                assertEquals(99, block.after);
+            }
         } finally {
             blockBytes.releaseLast();
         }

@@ -3431,6 +3431,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         @Nullable
         @Override
         public String text() {
+            consumePadding();
             int code = readCode();
             switch (code) {
                 case NULL:
@@ -3890,6 +3891,8 @@ public class BinaryWire extends AbstractWire implements Wire {
         /**
          * Interprets the byte data as an 8-bit integer based on the provided code.
          * Depending on the code, this method can handle padding and text-based integers.
+         * When {@code wire.checkNarrowReadRange} is enabled, values outside the byte range
+         * throw {@link IllegalStateException}, as {@link #int8()} does.
          *
          * @param t The object to which the byte value should be applied.
          * @param tb The consumer that processes the byte value and the object.
@@ -3908,35 +3911,55 @@ public class BinaryWire extends AbstractWire implements Wire {
                     break;
             }
 
-            // Check if the code indicates a text format
-            if (isText(code))
-                tb.accept(t, Byte.parseByte(text()));
-            else
-                // Parse the data as an integer and pass it to the consumer
-                tb.accept(t, (byte) BinaryWire.this.readInt(code));
+            // Text or integer, range checked when wire.checkNarrowReadRange is enabled
+            tb.accept(t, (byte) NumericRangeChecks.check(readIntOrText(code), Byte.MIN_VALUE, Byte.MAX_VALUE, "byte"));
+        }
+
+        /**
+         * Reads the value whose type code has already been consumed as a long. Text is re-read from its type code and
+         * parsed as a long, or as a double rounded to the nearest long. Unreadable text fails before callback delivery.
+         *
+         * @param code the type code already read
+         * @return the value as a long
+         * @throws NumberFormatException if the text is not a number
+         */
+        private long readIntOrText(int code) {
+            if (!isText(code))
+                return BinaryWire.this.readInt(code);
+            final String text = numericText();
+            try {
+                return Long.parseLong(text);
+            } catch (NumberFormatException e) {
+                return Math.round(Double.parseDouble(text));
+            }
+        }
+
+        /**
+         * Returns the text for a type code already consumed by a numeric callback.
+         */
+        private String numericText() {
+            bytes.uncheckedReadSkipBackOne();
+            String value = text();
+            if (value == null)
+                throw new NumberFormatException("null");
+            return value;
         }
 
         @NotNull
         @Override
         public <T> WireIn uint8(@NotNull T t, @NotNull ObjShortConsumer<T> ti) {
             consumePadding();
-
             final int code = readCode();
-            if (isText(code))
-                ti.accept(t, Short.parseShort(text()));
-            else
-                ti.accept(t, (short) BinaryWire.this.readInt(code));
+            ti.accept(t, (short) NumericRangeChecks.check(readIntOrText(code), 0, 0xFF, "an unsigned 8-bit int"));
             return BinaryWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn int16(@NotNull T t, @NotNull ObjShortConsumer<T> ti) {
+            consumePadding();
             final int code = readCode();
-            if (isText(code))
-                ti.accept(t, Short.parseShort(text()));
-            else
-                ti.accept(t, (short) BinaryWire.this.readInt(code));
+            ti.accept(t, (short) NumericRangeChecks.check(readIntOrText(code), Short.MIN_VALUE, Short.MAX_VALUE, "short"));
             return BinaryWire.this;
         }
 
@@ -3945,10 +3968,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         public <T> WireIn uint16(@NotNull T t, @NotNull ObjIntConsumer<T> ti) {
             consumePadding();
             final int code = readCode();
-            if (isText(code))
-                ti.accept(t, Integer.parseInt(text()));
-            else
-                ti.accept(t, (int) BinaryWire.this.readInt(code));
+            ti.accept(t, (int) NumericRangeChecks.check(readIntOrText(code), 0, 0xFFFF, "an unsigned 16-bit int"));
             return BinaryWire.this;
         }
 
@@ -3957,10 +3977,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         public <T> WireIn int32(@NotNull T t, @NotNull ObjIntConsumer<T> ti) {
             consumePadding();
             final int code = readCode();
-            if (isText(code))
-                ti.accept(t, Integer.parseInt(text()));
-            else
-                ti.accept(t, (int) BinaryWire.this.readInt(code));
+            ti.accept(t, (int) NumericRangeChecks.check(readIntOrText(code), Integer.MIN_VALUE, Integer.MAX_VALUE, "int"));
             return BinaryWire.this;
         }
 
@@ -3969,21 +3986,16 @@ public class BinaryWire extends AbstractWire implements Wire {
         public <T> WireIn uint32(@NotNull T t, @NotNull ObjLongConsumer<T> tl) {
             consumePadding();
             final int code = readCode();
-            if (isText(code))
-                tl.accept(t, Long.parseLong(text()));
-            else
-                tl.accept(t, BinaryWire.this.readInt(code));
+            tl.accept(t, NumericRangeChecks.check(readIntOrText(code), 0, 0xFFFFFFFFL, "an unsigned 32-bit int"));
             return BinaryWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn int64(@NotNull T t, @NotNull ObjLongConsumer<T> tl) {
+            consumePadding();
             final int code = readCode();
-            if (isText(code))
-                tl.accept(t, Long.parseLong(text()));
-            else
-                tl.accept(t, BinaryWire.this.readInt(code));
+            tl.accept(t, readIntOrText(code));
             return BinaryWire.this;
         }
 
@@ -3992,10 +4004,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         public <T> WireIn float32(@NotNull T t, @NotNull ObjFloatConsumer<T> tf) {
             consumePadding();
             final int code = readCode();
-            if (isText(code))
-                tf.accept(t, Float.parseFloat(text()));
-            else
-                tf.accept(t, (float) BinaryWire.this.readFloat(code));
+            tf.accept(t, isText(code) ? Float.parseFloat(numericText()) : (float) BinaryWire.this.readFloat(code));
             return BinaryWire.this;
         }
 
@@ -4004,7 +4013,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         public <T> WireIn float64(@NotNull T t, @NotNull ObjDoubleConsumer<T> td) {
             consumePadding();
             final int code = readCode();
-            td.accept(t, BinaryWire.this.readFloat(code));
+            td.accept(t, isText(code) ? Double.parseDouble(numericText()) : BinaryWire.this.readFloat(code));
             return BinaryWire.this;
         }
 
@@ -4799,7 +4808,8 @@ public class BinaryWire extends AbstractWire implements Wire {
 
             final long value = isText(code) ? readTextAsLong(0) : readInt0(code);
 
-            if (value > (1L << 32L) || value < 0)
+            final long max = NumericRangeChecks.CHECK_NARROW_READ_RANGE ? 0xffffL : (1L << 32L);
+            if (value > max || value < 0)
                 throw new IllegalStateException("value " + value + " cannot be cast to an unsigned 16-bit int without loss of information");
 
             return (int) value;
@@ -4863,6 +4873,7 @@ public class BinaryWire extends AbstractWire implements Wire {
 
         @Override
         public double float64() {
+            consumePadding();
             int code = readCode();
             if (code >> 4 == BinaryWireHighCode.FLOAT)
                 return readFloat0(code);
