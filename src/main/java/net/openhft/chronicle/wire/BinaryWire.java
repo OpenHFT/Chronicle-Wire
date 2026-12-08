@@ -4248,9 +4248,11 @@ public class BinaryWire extends AbstractWire implements Wire {
             long limit = bytes.readLimit();
             long limit2 = bytes.readPosition() + length;
             bytes.readLimit(limit2);
+            enterContainer();
             try {
                 tReader.accept(t, this);
             } finally {
+                exitContainer();
                 bytes.readLimit(limit);
                 bytes.readPosition(limit2);
             }
@@ -4279,9 +4281,11 @@ public class BinaryWire extends AbstractWire implements Wire {
             long limit = bytes.readLimit();
             long limit2 = bytes.readPosition() + length;
             bytes.readLimit(limit2);
+            enterContainer();
             try {
                 tReader.accept(this, list, buffer, bufferAdd);
             } finally {
+                exitContainer();
                 bytes.readLimit(limit);
                 bytes.readPosition(limit2);
             }
@@ -4297,9 +4301,11 @@ public class BinaryWire extends AbstractWire implements Wire {
             long limit = bytes.readLimit();
             long limit2 = bytes.readPosition() + length;
             bytes.readLimit(limit2);
+            enterContainer();
             try {
                 tReader.accept(t, kls, this);
             } finally {
+                exitContainer();
                 bytes.readLimit(limit);
                 bytes.readPosition(limit2);
             }
@@ -4343,9 +4349,11 @@ public class BinaryWire extends AbstractWire implements Wire {
             long limit = bytes.readLimit();
             long limit2 = bytes.readPosition() + length;
             bytes.readLimit(limit2);
+            enterContainer();
             try {
                 return tReader.applyAsInt(this, t);
             } finally {
+                exitContainer();
                 bytes.readLimit(limit);
                 bytes.readPosition(limit2);
             }
@@ -4355,6 +4363,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         public <T> T applyToMarshallable(@NotNull Function<WireIn, T> marshallableReader) {
             consumePadding();
             pushState();
+            enterContainer();
             try {
                 long length = readLength();
                 if (length >= 0) {
@@ -4371,6 +4380,7 @@ public class BinaryWire extends AbstractWire implements Wire {
                     return marshallableReader.apply(BinaryWire.this);
                 }
             } finally {
+                exitContainer();
                 popState();
             }
         }
@@ -4588,6 +4598,7 @@ public class BinaryWire extends AbstractWire implements Wire {
                     long limit = bytes.readLimit();
                     long limit2 = bytes.readPosition() + length;
                     bytes.readLimit(limit2);
+                    enterContainer();
                     try {
                         // Read the object based on its type
                         if (useSelfDescribingMessage(object)) {
@@ -4599,6 +4610,7 @@ public class BinaryWire extends AbstractWire implements Wire {
                             ((ReadBytesMarshallable) object).readMarshallable(BinaryWire.this.bytes);
                         }
                     } finally {
+                        exitContainer();
                         bytes.readLimit(limit);
                         bytes.readPosition(limit2);
                     }
@@ -4635,10 +4647,12 @@ public class BinaryWire extends AbstractWire implements Wire {
                     long limit = bytes.readLimit();
                     long limit2 = bytes.readPosition() + length;
                     bytes.readLimit(limit2);
+                    enterContainer();
                     try {
                         strategy.readUsing(null, Jvm.uncheckedCast(object), this, BracketType.MAP);
 
                     } finally {
+                        exitContainer();
                         bytes.readLimit(limit);
                         bytes.readPosition(limit2);
                     }
@@ -4669,14 +4683,21 @@ public class BinaryWire extends AbstractWire implements Wire {
                 long limit = bytes.readLimit();
                 long limit2 = bytes.readPosition() + length;
                 bytes.readLimit(limit2);  // Set a temporary limit for the buffer based on the expected length.
+                enterContainer();
                 try {
                     return Demarshallable.newInstance(clazz, wireIn());  // Deserialize the object using the current wire input.
                 } finally {
+                    exitContainer();
                     bytes.readLimit(limit);  // Reset the buffer limit.
                     bytes.readPosition(limit2);  // Move the buffer's position past the read data.
                 }
             } else {  // If length is not valid (negative), still try to deserialize the object.
-                return Demarshallable.newInstance(clazz, wireIn());
+                enterContainer();
+                try {
+                    return Demarshallable.newInstance(clazz, wireIn());
+                } finally {
+                    exitContainer();
+                }
             }
         }
 
@@ -4929,6 +4950,7 @@ public class BinaryWire extends AbstractWire implements Wire {
                                     return bytesStore();
                                 }
                                 long lim = bytes.readLimit();
+                                enterContainer();
                                 try {
                                     bytes.readLimit(guardedReadLimit(len));
                                     Object using1 = using;
@@ -4942,6 +4964,7 @@ public class BinaryWire extends AbstractWire implements Wire {
                                                 .readUsing(type, using1, this, BracketType.SEQ);
 
                                 } finally {
+                                    exitContainer();
                                     bytes.readLimit(lim);
                                 }
                             }
@@ -4988,7 +5011,12 @@ public class BinaryWire extends AbstractWire implements Wire {
                                 using = strategy.newInstanceOrNull(null);
                             }
 
-                            strategy.readUsing(type, using, valueIn, BracketType.MAP);
+                            enterContainer();
+                            try {
+                                strategy.readUsing(type, using, valueIn, BracketType.MAP);
+                            } finally {
+                                exitContainer();
+                            }
                             return ObjectUtils.convertTo(type, using);
                         }
                         case TIME:

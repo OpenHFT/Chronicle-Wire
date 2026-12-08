@@ -1398,26 +1398,31 @@ public class TextWire extends YamlWireOut<TextWire> {
      */
     @NotNull
     List readList(int indentation, Class<?> elementType) throws InvalidMarshallableException {
-        @NotNull List<Object> objects = new ArrayList<>();
-        while (peekCode() == '-') {
-            if (indentation() < indentation)
-                break;
-            if (peekCodeNext() == '-')
-                break;
-            long ls = lineStart;
-            bytes.readSkip(1);
-            consumePadding();
-            if (lineStart == ls) {
-                objects.add(valueIn.objectWithInferredType(null, SerializationStrategies.ANY_OBJECT, elementType));
-            } else {
-                @Nullable Object e = readObject(indentation);
-                if (e != NoObject.NO_OBJECT)
-                    objects.add(e);
+        enterContainer();
+        try {
+            @NotNull List<Object> objects = new ArrayList<>();
+            while (peekCode() == '-') {
+                if (indentation() < indentation)
+                    break;
+                if (peekCodeNext() == '-')
+                    break;
+                long ls = lineStart;
+                bytes.readSkip(1);
+                consumePadding();
+                if (lineStart == ls) {
+                    objects.add(valueIn.objectWithInferredType(null, SerializationStrategies.ANY_OBJECT, elementType));
+                } else {
+                    @Nullable Object e = readObject(indentation);
+                    if (e != NoObject.NO_OBJECT)
+                        objects.add(e);
+                }
+                consumePadding(1);
             }
-            consumePadding(1);
-        }
 
-        return objects;
+            return objects;
+        } finally {
+            exitContainer();
+        }
     }
 
     /**
@@ -1433,19 +1438,24 @@ public class TextWire extends YamlWireOut<TextWire> {
      */
     @NotNull
     private Map readMap(int indentation, Class<?> valueType) throws InvalidMarshallableException {
-        @NotNull Map map = new LinkedHashMap<>();
-        consumePadding();
-        while (bytes.readRemaining() > 0) {
-            if (indentation() < indentation || bytes.readRemaining() == 0)
-                break;
-            @Nullable String key = readAndIntern();
-            if (key.equals("..."))
-                break;
-            @Nullable Object value = valueIn.objectWithInferredType(null, SerializationStrategies.ANY_OBJECT, valueType);
-            map.put(key, value);
-            consumePadding(1);
+        enterContainer();
+        try {
+            @NotNull Map map = new LinkedHashMap<>();
+            consumePadding();
+            while (bytes.readRemaining() > 0) {
+                if (indentation() < indentation || bytes.readRemaining() == 0)
+                    break;
+                @Nullable String key = readAndIntern();
+                if (key.equals("..."))
+                    break;
+                @Nullable Object value = valueIn.objectWithInferredType(null, SerializationStrategies.ANY_OBJECT, valueType);
+                map.put(key, value);
+                consumePadding(1);
+            }
+            return map;
+        } finally {
+            exitContainer();
         }
-        return map;
     }
 
     private String readAndIntern() {
@@ -2021,40 +2031,45 @@ public class TextWire extends YamlWireOut<TextWire> {
          * Consumes a sequence or list (e.g., `[item1, item2]`) in the text format.
          */
         private void consumeSeq() {
-            int code;
+            enterContainer();
+            try {
+                int code;
 
-            // Skip the opening '[' character
-            bytes.readSkip(1);
-            for (; ; ) {
-                // Save the current reading position
-                long pos = bytes.readPosition();
+                // Skip the opening '[' character
+                bytes.readSkip(1);
+                for (; ; ) {
+                    // Save the current reading position
+                    long pos = bytes.readPosition();
 
-                // Consume any type of data within the sequence
-                consumeAny();
+                    // Consume any type of data within the sequence
+                    consumeAny();
 
-                // If a comma separator is found, skip it, and continue consumption
-                if (peekCode() == ',')
-                    checkFlowComma();
-                if (peekCode() == ',' && isASeparator(peekCodeNext()))
-                    readCode();
-                else
-                    break; // Break if no comma separator is found
+                    // If a comma separator is found, skip it, and continue consumption
+                    if (peekCode() == ',')
+                        checkFlowComma();
+                    if (peekCode() == ',' && isASeparator(peekCodeNext()))
+                        readCode();
+                    else
+                        break; // Break if no comma separator is found
 
-                // Prevent infinite loops by checking if reading position hasn't advanced
-                if (bytes.readPosition() == pos)
-                    throw new IllegalStateException("Stuck at pos " + pos + " " + bytes);
-            }
+                    // Prevent infinite loops by checking if reading position hasn't advanced
+                    if (bytes.readPosition() == pos)
+                        throw new IllegalStateException("Stuck at pos " + pos + " " + bytes);
+                }
 
-            // Consume any leading whitespace or padding
-            consumePadding();
+                // Consume any leading whitespace or padding
+                consumePadding();
 
-            // Read the next character
-            code = readCode();
+                // Read the next character
+                code = readCode();
 
-            // Ensure that the sequence is properly closed with a ']'
-            if (code != ']') {
-                bytes.readSkip(-1);
-                throw new IllegalStateException("Expected a ] was " + bytes);
+                // Ensure that the sequence is properly closed with a ']'
+                if (code != ']') {
+                    bytes.readSkip(-1);
+                    throw new IllegalStateException("Expected a ] was " + bytes);
+                }
+            } finally {
+                exitContainer();
             }
         }
 
@@ -2062,38 +2077,43 @@ public class TextWire extends YamlWireOut<TextWire> {
          * Consumes a map structure (e.g., `{key1: value1, key2: value2}`) in the text format.
          */
         private void consumeMap() {
-            int code;
+            enterContainer();
+            try {
+                int code;
 
-            // Skip the opening '{' character for the map
-            bytes.readSkip(1);
-            for (; ; ) {
-                // Save the current reading position
-                long pos = bytes.readPosition();
+                // Skip the opening '{' character for the map
+                bytes.readSkip(1);
+                for (; ; ) {
+                    // Save the current reading position
+                    long pos = bytes.readPosition();
 
-                // Consume any type of data within the map (both keys and values)
-                consumeAny();
+                    // Consume any type of data within the map (both keys and values)
+                    consumeAny();
 
-                // Check the next character
-                int code2 = peekCode();
+                    // Check the next character
+                    int code2 = peekCode();
 
-                // Break if we've reached the end of the map or another structure, or end of the stream
-                if (code2 == '}' || code2 == ']' || code2 <= 0) {
-                    break;
-                } else if (code2 == ',' && isASeparator(peekCodeNext())) { // Consume the separator between key-value pairs
-                    readCode();
+                    // Break if we've reached the end of the map or another structure, or end of the stream
+                    if (code2 == '}' || code2 == ']' || code2 <= 0) {
+                        break;
+                    } else if (code2 == ',' && isASeparator(peekCodeNext())) { // Consume the separator between key-value pairs
+                        readCode();
+                    }
+
+                    // Prevent infinite loops by checking if the reading position hasn't advanced
+                    if (bytes.readPosition() == pos)
+                        throw new IllegalStateException("Stuck at pos " + pos + " " + bytes);
                 }
+                consumePadding();
 
-                // Prevent infinite loops by checking if the reading position hasn't advanced
-                if (bytes.readPosition() == pos)
-                    throw new IllegalStateException("Stuck at pos " + pos + " " + bytes);
-            }
-            consumePadding();
-
-            // Read the next character to ensure the map is closed properly
-            code = readCode();
-            if (code != '}') {
-                bytes.readSkip(-1);
-                throw new IllegalStateException("Expected a } was " + (char) code);
+                // Read the next character to ensure the map is closed properly
+                code = readCode();
+                if (code != '}') {
+                    bytes.readSkip(-1);
+                    throw new IllegalStateException("Expected a } was " + (char) code);
+                }
+            } finally {
+                exitContainer();
             }
         }
 
@@ -2400,11 +2420,15 @@ public class TextWire extends YamlWireOut<TextWire> {
             }
             checkSequenceLimit(code);
 
+            if (code == '[')
+                enterContainer();
             boolean previous = enterFlowContext(code == '[');
             try {
                 tReader.accept(t, TextWire.this.valueIn);
             } finally {
                 restoreFlowContext(previous);
+                if (code == '[')
+                    exitContainer();
             }
 
             if (code == '[') {
@@ -2478,11 +2502,15 @@ public class TextWire extends YamlWireOut<TextWire> {
             }
             checkSequenceLimit(code);
 
+            if (code == '[')
+                enterContainer();
             boolean previous = enterFlowContext(code == '[');
             try {
                 reader0.accept(this, list, buffer, bufferAdd);
             } finally {
                 restoreFlowContext(previous);
+                if (code == '[')
+                    exitContainer();
             }
 
             if (code == '[') {
@@ -2510,11 +2538,15 @@ public class TextWire extends YamlWireOut<TextWire> {
             if (code2 == ']') {
                 readCode();
             } else {
+                if (code == '[')
+                    enterContainer();
                 boolean previous = enterFlowContext(code == '[');
                 try {
                     tReader.accept(t, kls, TextWire.this.valueIn);
                 } finally {
                     restoreFlowContext(previous);
+                    if (code == '[')
+                        exitContainer();
                 }
 
                 if (code == '[') {
@@ -2569,6 +2601,7 @@ public class TextWire extends YamlWireOut<TextWire> {
             final long position = bytes.readPosition();
             boolean endsNormally = false;
 
+            enterContainer();
             try {
                 // ensure that you can read past the end of this marshable object
                 final long newLimit = position - 1 + len;
@@ -2579,6 +2612,7 @@ public class TextWire extends YamlWireOut<TextWire> {
                 endsNormally = true;
                 return apply;
             } finally {
+                exitContainer();
                 bytes.readLimit(limit);
 
                 consumePadding(1);
@@ -2747,7 +2781,12 @@ public class TextWire extends YamlWireOut<TextWire> {
                 return null;
             }
             if (indentation() == 0 && peekCode() != '{') {
-                strategy.readUsing(null, object, this, BracketType.UNKNOWN);
+                enterContainer();
+                try {
+                    strategy.readUsing(null, object, this, BracketType.UNKNOWN);
+                } finally {
+                    exitContainer();
+                }
                 return object;
             }
             pushState();
@@ -2781,6 +2820,7 @@ public class TextWire extends YamlWireOut<TextWire> {
             final long position = bytes.readPosition();
 
             final long newLimit = position - 1 + len;
+            enterContainer();
             try {
                 // ensure that you can read past the end of this marshable object
 
@@ -2790,6 +2830,7 @@ public class TextWire extends YamlWireOut<TextWire> {
                 object = strategy.readUsing(null, object, this, BracketType.MAP);
 
             } finally {
+                exitContainer();
                 bytes.readLimit(limit);
                 bytes.readPosition(newLimit);
                 popState();
@@ -2836,6 +2877,7 @@ public class TextWire extends YamlWireOut<TextWire> {
 
             final long newLimit = position - 1 + len;
             Demarshallable object;
+            enterContainer();
             try {
                 // Limit reading to the size of the marshalled object to prevent reading past its end.
                 bytes.readLimit(newLimit);
@@ -2844,6 +2886,7 @@ public class TextWire extends YamlWireOut<TextWire> {
 
                 object = Demarshallable.newInstance((Class<? extends Demarshallable>) clazz, TextWire.this);
             } finally {
+                exitContainer();
                 // Restore the original limit and position of the byte buffer.
                 bytes.readLimit(limit);
                 bytes.readPosition(newLimit);
@@ -2897,7 +2940,12 @@ public class TextWire extends YamlWireOut<TextWire> {
                 case '{':
                     return marshallableAsMap(kClass, vClass, usingMap);
                 case '?':
-                    return readAllAsMap(kClass, vClass, usingMap);
+                    enterContainer();
+                    try {
+                        return readAllAsMap(kClass, vClass, usingMap);
+                    } finally {
+                        exitContainer();
+                    }
                 default:
                     throw new IORuntimeException("Unexpected code " + (char) code);
             }
@@ -3181,18 +3229,23 @@ public class TextWire extends YamlWireOut<TextWire> {
          */
         @NotNull
         Object readRestOfMap(Object using, Object o, long keyLine, int keyIndent) throws InvalidMarshallableException {
-            readCode();
-            markEmptyValue(keyLine, keyIndent);
-            consumePadding();
+            enterContainer();
+            try {
+                readCode();
+                markEmptyValue(keyLine, keyIndent);
+                consumePadding();
 
-            // Infer the type of the value and deserialize it.
-            @Nullable Object value = objectWithInferredType0(using, SerializationStrategies.ANY_OBJECT, Object.class);
+                // Infer the type of the value and deserialize it.
+                @Nullable Object value = objectWithInferredType0(using, SerializationStrategies.ANY_OBJECT, Object.class);
 
-            // Determine if the provided 'using' object is an instance of Map or create a new LinkedHashMap.
-            @NotNull Map map = using instanceof Map ? (Map) using : new LinkedHashMap();
-            map.put(o, value);
-            readAllAsMap(Object.class, Object.class, map);
-            return map;
+                // Determine if the provided 'using' object is an instance of Map or create a new LinkedHashMap.
+                @NotNull Map map = using instanceof Map ? (Map) using : new LinkedHashMap();
+                map.put(o, value);
+                readAllAsMap(Object.class, Object.class, map);
+                return map;
+            } finally {
+                exitContainer();
+            }
         }
 
         /**

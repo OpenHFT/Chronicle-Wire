@@ -9,6 +9,7 @@ import net.openhft.chronicle.bytes.BytesUtil;
 import net.openhft.chronicle.bytes.HexDumpBytesDescription;
 import net.openhft.chronicle.bytes.util.DecoratedBufferUnderflowException;
 import net.openhft.chronicle.core.Jvm;
+import net.openhft.chronicle.core.io.IORuntimeException;
 import net.openhft.chronicle.core.onoes.Slf4jExceptionHandler;
 import net.openhft.chronicle.core.pool.ClassAliasPool;
 import net.openhft.chronicle.core.pool.ClassLookup;
@@ -21,6 +22,8 @@ import org.jetbrains.annotations.NotNull;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
 import java.io.StreamCorruptedException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
@@ -36,6 +39,20 @@ public abstract class AbstractWire implements Wire, InternalWire {
 
     // Default padding configuration loaded from the system properties.
     public static final boolean DEFAULT_USE_PADDING = Jvm.getBoolean("wire.usePadding", false);
+
+    /**
+     * System property configuring the default per-reader nested container depth limit.
+     * Invalid or non-positive values log a warning once per distinct value and fall back to
+     * {@link #DEFAULT_MAX_DEPTH}.
+     */
+    public static final String MAX_DEPTH_PROPERTY = "wire.maxDepth";
+
+    /**
+     * Default per-reader nested container depth limit across Wire readers.
+     */
+    public static final int DEFAULT_MAX_DEPTH = 128;
+
+    private static final Set<String> WARNED_INVALID_MAX_DEPTH = ConcurrentHashMap.newKeySet();
 
     // Message used when a header is detected inside another header.
     private static final String INSIDE_HEADER_MESSAGE = "you cant put a header inside a header, check that " +
@@ -64,6 +81,8 @@ public abstract class AbstractWire implements Wire, InternalWire {
     private HeadNumberChecker headNumberChecker;
     private boolean usePadding = DEFAULT_USE_PADDING;
     private boolean generateTuples = GENERATE_TUPLES;
+    private int maxDepth;
+    private int containerDepth;
     private int outputContextCount;
     @NotNull
     private WireContextListenerLifecycle contextListenerLifecycle = NoOpWireContextListenerLifecycle.UNSET;
@@ -78,7 +97,68 @@ public abstract class AbstractWire implements Wire, InternalWire {
     protected AbstractWire(@NotNull Bytes<?> bytes, boolean use8bit) {
         this.bytes = bytes;
         this.use8bit = use8bit;
+        this.maxDepth = defaultMaxDepth();
         notCompleteIsNotPresent = bytes.sharedMemory();
+    }
+
+    static int defaultMaxDepth() {
+        String raw = System.getProperty(MAX_DEPTH_PROPERTY);
+        if (raw == null)
+            return DEFAULT_MAX_DEPTH;
+        try {
+            int parsed = Integer.parseInt(raw.trim());
+            if (parsed > 0)
+                return parsed;
+        } catch (NumberFormatException ignored) {
+            // Fall through to warn and default
+        }
+        if (WARNED_INVALID_MAX_DEPTH.add(raw)) {
+            Jvm.warn().on(AbstractWire.class, "Invalid value '" + raw + "' for system property "
+                    + MAX_DEPTH_PROPERTY + "; using default " + DEFAULT_MAX_DEPTH);
+        }
+        return DEFAULT_MAX_DEPTH;
+    }
+
+    @Override
+    public int maxDepth() {
+        return maxDepth;
+    }
+
+    @NotNull
+    @Override
+    public AbstractWire maxDepth(int maxDepth) {
+        if (maxDepth <= 0)
+            throw new IllegalArgumentException("maxDepth must be > 0, was: " + maxDepth);
+        this.maxDepth = maxDepth;
+        return this;
+    }
+
+    /**
+     * Records entry into a nested container (map, sequence, or marshallable) and throws
+     * {@link IORuntimeException} if the configured {@link #maxDepth()} is exceeded.
+     * Every successful call must be paired with {@link #exitContainer()} in a {@code finally} block.
+     */
+    protected final void enterContainer() {
+        if (++containerDepth > maxDepth) {
+            containerDepth--;
+            throw new ContainerDepthExceededException(maxDepth);
+        }
+    }
+
+    /**
+     * Records exit from a nested container previously entered via {@link #enterContainer()}.
+     */
+    protected final void exitContainer() {
+        if (containerDepth > 0)
+            containerDepth--;
+    }
+
+    static final class ContainerDepthExceededException extends IORuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        ContainerDepthExceededException(int maxDepth) {
+            super("Maximum container nesting depth (" + maxDepth + ") exceeded");
+        }
     }
 
     @Override
@@ -147,6 +227,7 @@ public abstract class AbstractWire implements Wire, InternalWire {
     public void clear() {
         checkCanResetContextListener();
         bytes.clear();
+        containerDepth = 0;
         headerNumber(Long.MIN_VALUE);
     }
 

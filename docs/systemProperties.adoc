@@ -55,6 +55,11 @@ Useful for in depth debugging of dynamic code generation.
 | Allows compatible text and binary readers to construct tuple proxies for unresolved DTO types.
 | `Wires.GENERATE_TUPLES`
 
+| `wire.maxDepth`
+| `128`
+| Maximum nested container depth (maps, sequences, and marshallables) allowed per Wire reader across `TEXT`, `YAML`, `JSON`, and `BINARY` formats before throwing `IORuntimeException`. Invalid or non-positive values log a warning once per distinct value and fall back to `128`. Can be overridden per reader via `WireIn.maxDepth(int)`.
+| `AbstractWire.MAX_DEPTH_PROPERTY`
+
 | `wire.method.prependPackage`
 | `false`
 | Generated `MethodWriter` proxies will have their package name prefixed, aiding in debugging generated classes.

@@ -520,26 +520,31 @@ public class JSONWire extends TextWire {
      * @throws InvalidMarshallableException if there's a problem with copying the data.
      */
     private void copyMap(WireOut destWire) throws InvalidMarshallableException {
-        destWire.getValueOut().marshallable(out -> {
-            consumePadding();
+        enterContainer();
+        try {
+            destWire.getValueOut().marshallable(out -> {
+                consumePadding();
 
-            // Process each key-value pair within the map until the end is reached or the buffer is exhausted
-            while (bytes.readRemaining() > 0) {
-                final int ch = peekNextByte();
+                // Process each key-value pair within the map until the end is reached or the buffer is exhausted
+                while (bytes.readRemaining() > 0) {
+                    final int ch = peekNextByte();
 
-                // If we've reached the end of the map, move past the closing brace and exit
-                if (ch == '}') {
-                    bytes.readSkip(1);
-                    return;
+                    // If we've reached the end of the map, move past the closing brace and exit
+                    if (ch == '}') {
+                        bytes.readSkip(1);
+                        return;
+                    }
+
+                    // Process one key-value pair within the map
+                    copyOne(destWire, true, false);
+
+                    // After processing a key-value pair, expect either a comma (next pair) or the end of the map
+                    expectComma('}');
                 }
-
-                // Process one key-value pair within the map
-                copyOne(destWire, true, false);
-
-                // After processing a key-value pair, expect either a comma (next pair) or the end of the map
-                expectComma('}');
-            }
-        });
+            });
+        } finally {
+            exitContainer();
+        }
     }
 
     /**
@@ -572,27 +577,32 @@ public class JSONWire extends TextWire {
      * @param destWire The wire output to copy the sequence to.
      */
     private void copySequence(WireOut destWire) {
-        destWire.getValueOut().sequence(out -> {
-            // Consume any padding characters (e.g., whitespace) before the sequence content
-            consumePadding();
+        enterContainer();
+        try {
+            destWire.getValueOut().sequence(out -> {
+                // Consume any padding characters (e.g., whitespace) before the sequence content
+                consumePadding();
 
-            // Process each value within the sequence until the end is reached or the buffer is almost exhausted
-            while (bytes.readRemaining() > 1) {
-                final int ch = peekNextByte();
+                // Process each value within the sequence until the end is reached or the buffer is almost exhausted
+                while (bytes.readRemaining() > 1) {
+                    final int ch = peekNextByte();
 
-                // If we've reached the end of the sequence, move past the closing bracket and exit
-                if (ch == ']') {
-                    bytes.readSkip(1);
-                    return;
+                    // If we've reached the end of the sequence, move past the closing bracket and exit
+                    if (ch == ']') {
+                        bytes.readSkip(1);
+                        return;
+                    }
+
+                    // Process one value within the sequence
+                    copyOne(destWire, false, false);
+
+                    // After processing a value, expect either a comma (next value) or the end of the sequence
+                    expectComma(']');
                 }
-
-                // Process one value within the sequence
-                copyOne(destWire, false, false);
-
-                // After processing a value, expect either a comma (next value) or the end of the sequence
-                expectComma(']');
-            }
-        });
+            });
+        } finally {
+            exitContainer();
+        }
     }
 
     /**
@@ -1703,7 +1713,16 @@ public class JSONWire extends TextWire {
                 consume('{');
                 this.wireIn().read(sb);
                 final Class<?> clazz = classLookup().forName(sb.subSequence(1, sb.length()));
-                Object object = parseType(null, clazz, true);
+                boolean nestedTypeDef = hasTypeDefinition();
+                if (nestedTypeDef)
+                    enterContainer();
+                final Object object;
+                try {
+                    object = parseType(null, clazz, true);
+                } finally {
+                    if (nestedTypeDef)
+                        exitContainer();
+                }
                 consume('}');
                 consumePadding(1);
                 return object;

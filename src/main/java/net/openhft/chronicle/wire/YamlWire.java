@@ -1046,27 +1046,32 @@ public class YamlWire extends YamlWireOut<YamlWire> {
      */
     @NotNull
     private Map readMap(Class<?> valueType) {
-        Map map = new LinkedHashMap();
-        if (yt.current() == YamlToken.MAPPING_START) {
-            while (yt.next() == YamlToken.MAPPING_KEY) {
-                if (yt.next() == YamlToken.TEXT) {
-                    String key = yt.text();
-                    Object o;
+        enterContainer();
+        try {
+            Map map = new LinkedHashMap();
+            if (yt.current() == YamlToken.MAPPING_START) {
+                while (yt.next() == YamlToken.MAPPING_KEY) {
                     if (yt.next() == YamlToken.TEXT) {
-                        // Convert the text to the specified type
-                        o = ObjectUtils.convertTo(valueType, yt.text());
+                        String key = yt.text();
+                        Object o;
+                        if (yt.next() == YamlToken.TEXT) {
+                            // Convert the text to the specified type
+                            o = ObjectUtils.convertTo(valueType, yt.text());
+                        } else {
+                            throw new UnsupportedOperationException(yt.toString());
+                        }
+                        map.put(key, o);
                     } else {
                         throw new UnsupportedOperationException(yt.toString());
                     }
-                    map.put(key, o);
-                } else {
-                    throw new UnsupportedOperationException(yt.toString());
                 }
+            } else {
+                throw new UnsupportedOperationException(yt.toString());
             }
-        } else {
-            throw new UnsupportedOperationException(yt.toString());
+            return map;
+        } finally {
+            exitContainer();
         }
-        return map;
     }
 
     @Override
@@ -1556,43 +1561,48 @@ public class YamlWire extends YamlWireOut<YamlWire> {
          */
         private void consumeSeq(int minIndent) {
             assert yt.current() == YamlToken.SEQUENCE_START;
-            yt.next(minIndent);
-            while (true) {
-                switch (yt.current()) {
-                    case SEQUENCE_ENTRY:
-                        yt.next(minIndent);
-                        consumeAny(minIndent);
-                        break;
-
-                    case SEQUENCE_END:
-                        yt.next(minIndent);
-                        return;
-
-                    case COMMENT:
-                        yt.next(minIndent);
-                        break;
-
-                    case SEQUENCE_START:
-                    case MAPPING_START:
-                    case TAG:
-                    case ANCHOR:
-                    case TEXT:
-                    case LITERAL:
-                    case ALIAS:
-                        // an entry of a flow sequence after the first one
-                        consumeAny(minIndent);
-                        break;
-
-                    case NONE:
-                        // a block sequence ends when the indentation drops below minIndent
-                        yt.next(Integer.MIN_VALUE);
-                        if (yt.current() == YamlToken.SEQUENCE_END)
+            enterContainer();
+            try {
+                yt.next(minIndent);
+                while (true) {
+                    switch (yt.current()) {
+                        case SEQUENCE_ENTRY:
                             yt.next(minIndent);
-                        return;
+                            consumeAny(minIndent);
+                            break;
 
-                    default:
-                        throw new IllegalStateException(yt.toString());
+                        case SEQUENCE_END:
+                            yt.next(minIndent);
+                            return;
+
+                        case COMMENT:
+                            yt.next(minIndent);
+                            break;
+
+                        case SEQUENCE_START:
+                        case MAPPING_START:
+                        case TAG:
+                        case ANCHOR:
+                        case TEXT:
+                        case LITERAL:
+                        case ALIAS:
+                            // an entry of a flow sequence after the first one
+                            consumeAny(minIndent);
+                            break;
+
+                        case NONE:
+                            // a block sequence ends when the indentation drops below minIndent
+                            yt.next(Integer.MIN_VALUE);
+                            if (yt.current() == YamlToken.SEQUENCE_END)
+                                yt.next(minIndent);
+                            return;
+
+                        default:
+                            throw new IllegalStateException(yt.toString());
+                    }
                 }
+            } finally {
+                exitContainer();
             }
         }
 
@@ -1602,18 +1612,23 @@ public class YamlWire extends YamlWireOut<YamlWire> {
          * @param minIndent The minimum indentation level to consider.
          */
         private void consumeMap(int minIndent) {
-            yt.next(minIndent); // Move to the next token in the map.
+            enterContainer();
+            try {
+                yt.next(minIndent); // Move to the next token in the map.
 
-            // While the current token signifies a key in the map:
-            while (yt.current() == YamlToken.MAPPING_KEY) {
-                yt.next(minIndent); // consume KEY
-                consumeAny(minIndent); // consume the key
-                consumeAny(minIndent); // consume the value
+                // While the current token signifies a key in the map:
+                while (yt.current() == YamlToken.MAPPING_KEY) {
+                    yt.next(minIndent); // consume KEY
+                    consumeAny(minIndent); // consume the key
+                    consumeAny(minIndent); // consume the value
+                }
+                if (yt.current() == YamlToken.NONE)
+                    yt.next(Integer.MIN_VALUE);
+                if (yt.current() == YamlToken.MAPPING_END)
+                    yt.next(minIndent);
+            } finally {
+                exitContainer();
             }
-            if (yt.current() == YamlToken.NONE)
-                yt.next(Integer.MIN_VALUE);
-            if (yt.current() == YamlToken.MAPPING_END)
-                yt.next(minIndent);
         }
 
         @NotNull
@@ -1820,13 +1835,18 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                 return false;
             }
             if (yt.current() == YamlToken.SEQUENCE_START) {
-                int minIndent = yt.secondTopContext().indent;
-                yt.next(Integer.MAX_VALUE);
-                tReader.accept(t, YamlWire.this.valueIn);
-                if (yt.current() == YamlToken.NONE)
-                    yt.next(minIndent);
-                if (yt.current() == YamlToken.SEQUENCE_END)
-                    yt.next(minIndent);
+                enterContainer();
+                try {
+                    int minIndent = yt.secondTopContext().indent;
+                    yt.next(Integer.MAX_VALUE);
+                    tReader.accept(t, YamlWire.this.valueIn);
+                    if (yt.current() == YamlToken.NONE)
+                        yt.next(minIndent);
+                    if (yt.current() == YamlToken.SEQUENCE_END)
+                        yt.next(minIndent);
+                } finally {
+                    exitContainer();
+                }
 
             } else if (yt.current() == YamlToken.TEXT) {
                 tReader.accept(t, YamlWire.this.valueIn);
@@ -1855,15 +1875,20 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                 return false;
             }
             if (yt.current() == YamlToken.SEQUENCE_START) {
-                int minIndent = yt.secondTopContext().indent;
-                yt.next(Integer.MAX_VALUE);
+                enterContainer();
+                try {
+                    int minIndent = yt.secondTopContext().indent;
+                    yt.next(Integer.MAX_VALUE);
 
-                reader0.accept(this, list, buffer, bufferAdd);
+                    reader0.accept(this, list, buffer, bufferAdd);
 
-                if (yt.current() == YamlToken.NONE)
-                    yt.next(minIndent);
-                if (yt.current() == YamlToken.SEQUENCE_END)
-                    yt.next(minIndent);
+                    if (yt.current() == YamlToken.NONE)
+                        yt.next(minIndent);
+                    if (yt.current() == YamlToken.SEQUENCE_END)
+                        yt.next(minIndent);
+                } finally {
+                    exitContainer();
+                }
 
             } else {
                 throw new UnsupportedOperationException(yt.toString());
@@ -1876,21 +1901,26 @@ public class YamlWire extends YamlWireOut<YamlWire> {
         public <T, K> WireIn sequence(@NotNull T t, K kls, @NotNull TriConsumer<T, K, ValueIn> tReader) throws InvalidMarshallableException {
             consumePadding();
             assert yt.current() == YamlToken.SEQUENCE_START;
-            yt.next(Integer.MIN_VALUE);
-            while (true) {
-                switch (yt.current()) {
-                    case TEXT:
-                    case SEQUENCE_ENTRY:
-                        tReader.accept(t, kls, YamlWire.this.valueIn);
-                        continue;
+            enterContainer();
+            try {
+                yt.next(Integer.MIN_VALUE);
+                while (true) {
+                    switch (yt.current()) {
+                        case TEXT:
+                        case SEQUENCE_ENTRY:
+                            tReader.accept(t, kls, YamlWire.this.valueIn);
+                            continue;
 
-                    case SEQUENCE_END:
-                        yt.next(Integer.MIN_VALUE);
-                        return YamlWire.this;
+                        case SEQUENCE_END:
+                            yt.next(Integer.MIN_VALUE);
+                            return YamlWire.this;
 
-                    default:
-                        throw new IllegalStateException(yt.toString());
+                        default:
+                            throw new IllegalStateException(yt.toString());
+                    }
                 }
+            } finally {
+                exitContainer();
             }
         }
 
@@ -2070,18 +2100,23 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                     return object;
 
                 case MAPPING_START:
-                    wireIn().startEvent();
-
-                    object = strategy.readUsing(null, object, this, BracketType.MAP);
-
+                    enterContainer();
                     try {
-                        wireIn().endEvent();
-                    } catch (UnsupportedOperationException uoe) {
-                        throw new IORuntimeException("Unterminated { while reading marshallable " +
-                                object + ",code='" + yt.current() + "', bytes=" + Bytes.toString(bytes, 1024)
-                        );
+                        wireIn().startEvent();
+
+                        object = strategy.readUsing(null, object, this, BracketType.MAP);
+
+                        try {
+                            wireIn().endEvent();
+                        } catch (UnsupportedOperationException uoe) {
+                            throw new IORuntimeException("Unterminated { while reading marshallable " +
+                                    object + ",code='" + yt.current() + "', bytes=" + Bytes.toString(bytes, 1024)
+                            );
+                        }
+                        return object;
+                    } finally {
+                        exitContainer();
                     }
-                    return object;
 
                 case TEXT:
                     return ObjectUtils.convertTo(object.getClass(), text());
@@ -2119,6 +2154,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
 
             final long newLimit = position - 1 + len;
             Demarshallable object;
+            enterContainer();
             try {
                 // Adjust read limits to ensure that we don't read past the current object in the stream.
                 bytes.readLimit(newLimit);
@@ -2127,6 +2163,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
 
                 object = Demarshallable.newInstance((Class<? extends Demarshallable>) clazz, YamlWire.this);
             } finally {
+                exitContainer();
                 // Restore original read limits after processing.
                 bytes.readLimit(limit);
                 bytes.readPosition(newLimit);
@@ -2176,7 +2213,12 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                 case MAPPING_START:
                     return marshallableAsMap(kClass, vClass, usingMap);
                 case SEQUENCE_START:
-                    return readAllAsMap(kClass, vClass, usingMap);
+                    enterContainer();
+                    try {
+                        return readAllAsMap(kClass, vClass, usingMap);
+                    } finally {
+                        exitContainer();
+                    }
                 default:
                     throw new IORuntimeException("Unexpected code " + yt.current());
             }
