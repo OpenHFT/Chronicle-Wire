@@ -91,8 +91,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
     @NotNull
     @Override
     protected Quotes needsQuotes(@NotNull CharSequence cs) {
-        //! ScalarTypePreservationTest#dotPrefixedNumericTextRetainsType demonstrates that a dot-prefixed numeric-looking String must be
-        //! quoted or YamlWire reads it back as a Double. Quoting every dot-prefixed String would unnecessarily alter established output.
+        // Quote strings such as ".5" so they read back as text.
         if (cs.length() > 1 && cs.charAt(0) == '.' && cs.charAt(1) >= '0' && cs.charAt(1) <= '9')
             return Quotes.DOUBLE;
         return super.needsQuotes(cs);
@@ -413,7 +412,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
     public <T> MethodWriterBuilder<T> methodWriterBuilder(@NotNull Class<T> tClass) {
         VanillaMethodWriterBuilder<T> builder = new VanillaMethodWriterBuilder<>(tClass,
                 WireType.YAML,
-                () -> newTextMethodWriterInvocationHandler(tClass));
+                out -> new TextMethodWriterInvocationHandler(tClass, out));
         builder.marshallableOut(this);
         return builder;
     }
@@ -428,14 +427,14 @@ public class YamlWire extends YamlWireOut<YamlWire> {
     public DocumentContext writingDocument(boolean metaData) {
         if (writeContext == null)
             useBinaryDocuments();
+        notifyContextListenerIfNeeded(metaData);
         writeContext.start(metaData);
         return writeContext;
     }
 
     @Override
     public DocumentContext acquireWritingDocument(boolean metaData) {
-        //! WriteDocumentContextTest#nestedYaml and #chainedYaml demonstrate that YAML must
-        //! distinguish a nested acquisition from continuation of an explicitly chained document.
+        // Only a chained write continues the open document.
         if (writeContext != null && writeContext.isOpen() && writeContext.chainedElement())
             return writeContext;
         return writingDocument(metaData);
@@ -946,7 +945,9 @@ public class YamlWire extends YamlWireOut<YamlWire> {
 
     @Override
     public void clear() {
-        reset();
+        checkCanResetContextListener();
+        // Clearing the bytes preserves the current context number.
+        resetState();
     }
 
     /**
@@ -1115,6 +1116,14 @@ public class YamlWire extends YamlWireOut<YamlWire> {
      * Resets the state of the YamlWire instance, clearing all buffers and contexts.
      */
     public void reset() {
+        checkCanAdvanceOutputContext();
+        checkCanResetContextListener();
+        resetState();
+        advanceOutputContext();
+        resetContextListener();
+    }
+
+    private void resetState() {
         // Reset reading and writing contexts if they exist
         if (readContext != null)
             readContext.reset();
@@ -2441,8 +2450,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                 return s;
             if (blockQuoteChar == 0 && s != null && (s.length() == 0 || isNullLiteral(s)))
                 return null;
-            //! BooleanScalarTypePreservationTest#textAndTypedBooleansRetainTypes shows that quoted YAML booleans became Booleans.
-            //! Check the original quote before the spelling; decoded text alone loses the String/Boolean distinction.
+            // Only unquoted scalars can be booleans.
             if (blockQuoteChar == 0 && StringUtils.isEqual(s, "true"))
                 return true;
             if (blockQuoteChar == 0 && StringUtils.isEqual(s, "false"))
@@ -2544,11 +2552,12 @@ public class YamlWire extends YamlWireOut<YamlWire> {
 
     @Override
     public boolean writingIsComplete() {
-        return !writeContext.isNotComplete();
+        return writeContext == null || !writeContext.isNotComplete();
     }
 
     @Override
     public void rollbackIfNotComplete() {
-        writeContext.rollbackIfNotComplete();
+        if (writeContext != null)
+            writeContext.rollbackIfNotComplete();
     }
 }
