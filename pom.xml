@@ -433,6 +433,35 @@
 
     <profiles>
         <profile>
+            <id>pr-compatibility-checker</id>
+            <activation>
+                <property>
+                    <name>chronicle.pr.compatibility</name>
+                </property>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>net.openhft</groupId>
+                        <artifactId>binary-compatibility-enforcer-plugin</artifactId>
+                        <version>${chronicle.pr.compatibility}</version>
+                    </plugin>
+                </plugins>
+            </build>
+            <pluginRepositories>
+                <pluginRepository>
+                    <id>chronicle-enterprise-snapshots</id>
+                    <url>https://nexus.chronicle.software/content/repositories/snapshots</url>
+                    <releases>
+                        <enabled>false</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>true</enabled>
+                    </snapshots>
+                </pluginRepository>
+            </pluginRepositories>
+        </profile>
+        <profile>
             <id>sonar</id>
             <build>
                 <plugins>
