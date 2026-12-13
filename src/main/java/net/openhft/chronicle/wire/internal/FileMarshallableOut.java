@@ -105,7 +105,9 @@ public class FileMarshallableOut implements MarshallableOut {
         if (rawPath == null || rawPath.isEmpty())
             return rawPath;
         try {
-            final String decoded = url.toURI().getPath();
+            // A legacy URL may contain literal spaces. Escape those before URI parsing
+            // so File(URI) also normalises the leading slash of a Windows drive.
+            final String decoded = new URI(url.toExternalForm().replace(" ", "%20")).getPath();
             if (decoded == null || decoded.isEmpty())
                 return rawPath;
             return new File(new URI("file", null, decoded, null)).getPath();

@@ -200,13 +200,19 @@ class YamlFieldFallbackTest {
                     outerByteField.readValue(target, defaults, v, true);
                     afterField.readValue(target, defaults, v, true);
 
+                    // Some Java 8 MXBeans allocate arrays for each counter read. Measure the probe alone.
+                    long probe = Long.MAX_VALUE;
+                    for (int sample = 0; sample < 16; sample++) {
+                        long startSample = bean.getThreadAllocatedBytes(tid);
+                        probe = Math.min(probe, bean.getThreadAllocatedBytes(tid) - startSample);
+                    }
                     long before = bean.getThreadAllocatedBytes(tid);
                     for (int i = 1; i < count; i++) {
                         boxedField.readValue(target, defaults, v, true);
                         outerByteField.readValue(target, defaults, v, true);
                         afterField.readValue(target, defaults, v, true);
                     }
-                    allocated[0] = bean.getThreadAllocatedBytes(tid) - before;
+                    allocated[0] = bean.getThreadAllocatedBytes(tid) - before - probe;
                 } catch (IllegalAccessException e) {
                     throw new AssertionError(e);
                 }
