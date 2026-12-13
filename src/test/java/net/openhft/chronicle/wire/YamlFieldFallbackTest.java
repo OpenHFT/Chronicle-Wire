@@ -170,53 +170,40 @@ class YamlFieldFallbackTest {
             NestedQuantity defaults = new NestedQuantity();
             long tid = Thread.currentThread().getId();
 
-            // Warmup JIT, string interning, and reusable tokeniser state slots (depth 0 and nested depth 1)
-            for (int w = 0; w < 20; w++) {
+            long[] allocated = new long[1];
+            // Warm up the same callback and allocation counter used for the final sample.
+            // A separate lambda has its own first-use costs on some VMs.
+            for (int pass = 0; pass <= 20; pass++) {
                 bytes.readPosition(0);
                 wire.getValueIn().resetState();
                 wire.getValueIn().sequence(dto, (target, v) -> {
-                    for (int i = 0; i < count; i++) {
-                        try {
+                    try {
+                        // Prime first triple after resetState()
+                        boxedField.readValue(target, defaults, v, true);
+                        outerByteField.readValue(target, defaults, v, true);
+                        afterField.readValue(target, defaults, v, true);
+
+                        // Some Java 8 MXBeans allocate arrays for each counter read. Measure the probe alone.
+                        long probe = Long.MAX_VALUE;
+                        for (int sample = 0; sample < 16; sample++) {
+                            long startSample = bean.getThreadAllocatedBytes(tid);
+                            probe = Math.min(probe, bean.getThreadAllocatedBytes(tid) - startSample);
+                        }
+                        long before = bean.getThreadAllocatedBytes(tid);
+                        for (int i = 1; i < count; i++) {
                             boxedField.readValue(target, defaults, v, true);
                             outerByteField.readValue(target, defaults, v, true);
                             afterField.readValue(target, defaults, v, true);
-                        } catch (IllegalAccessException e) {
-                            throw new AssertionError(e);
                         }
+                        allocated[0] = bean.getThreadAllocatedBytes(tid) - before - probe;
+                    } catch (IllegalAccessException e) {
+                        throw new AssertionError(e);
                     }
                 });
                 assertEquals(Byte.valueOf((byte) 15), dto.boxed);
                 assertEquals(12, dto.outerByte);
                 assertEquals(99, dto.after);
             }
-
-            bytes.readPosition(0);
-            wire.getValueIn().resetState();
-            long[] allocated = new long[1];
-            wire.getValueIn().sequence(dto, (target, v) -> {
-                try {
-                    // Prime first triple after resetState()
-                    boxedField.readValue(target, defaults, v, true);
-                    outerByteField.readValue(target, defaults, v, true);
-                    afterField.readValue(target, defaults, v, true);
-
-                    // Some Java 8 MXBeans allocate arrays for each counter read. Measure the probe alone.
-                    long probe = Long.MAX_VALUE;
-                    for (int sample = 0; sample < 16; sample++) {
-                        long startSample = bean.getThreadAllocatedBytes(tid);
-                        probe = Math.min(probe, bean.getThreadAllocatedBytes(tid) - startSample);
-                    }
-                    long before = bean.getThreadAllocatedBytes(tid);
-                    for (int i = 1; i < count; i++) {
-                        boxedField.readValue(target, defaults, v, true);
-                        outerByteField.readValue(target, defaults, v, true);
-                        afterField.readValue(target, defaults, v, true);
-                    }
-                    allocated[0] = bean.getThreadAllocatedBytes(tid) - before - probe;
-                } catch (IllegalAccessException e) {
-                    throw new AssertionError(e);
-                }
-            });
             assertEquals(0L, allocated[0], "Steady-state YamlWire DTO field reads should allocate 0 bytes");
         } finally {
             bytes.releaseLast();
