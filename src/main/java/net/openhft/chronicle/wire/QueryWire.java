@@ -274,7 +274,7 @@ public class QueryWire extends TextWire {
         @Override
         public QueryWire int8(byte i8) {
             prependSeparator();
-            bytes.appendUtf8(i8);
+            bytes.append((long) i8);
             elementSeparator();
             return QueryWire.this;
         }
