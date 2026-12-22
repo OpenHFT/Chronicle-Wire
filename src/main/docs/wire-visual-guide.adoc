@@ -170,12 +170,12 @@ graph TD
 
         C -->|"Older Reader"| G[Ignores Unknown Fields]
         D -->|"Newer Reader"| H[Uses Default Values]
-        E -->|"@FieldNumber or Rename Map"| I[Maps Old Name to New]
+        E -->|"Custom field reader"| I[Maps Old Name to New]
         F -->|"Custom readMarshallable"| J[Custom Conversion Logic]
 
         K[Wire Format] --> L{Compatibility Level}
         L -->|"YAML/JSON/BINARY_LIGHT"| M[Good Schema Evolution]
-        L -->|"FIELDLESS_BINARY"| N[Limited/No Evolution]
+        L -->|"FIELDLESS_BINARY"| N[Preserve Common Prefix]
     end
 ----
 

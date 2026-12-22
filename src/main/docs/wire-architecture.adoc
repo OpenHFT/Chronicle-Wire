@@ -191,7 +191,7 @@ Object Marshalling (via `Marshallable`) ::
 * It uses an internal `WireMarshaller` for the class. This marshaller can be:
 ** **Reflection-based:** Dynamically inspects fields at runtime. Slower, but requires no code generation.
 ** **Code-generated:** At class-load time (or ahead-of-time in some scenarios), Chronicle Wire can generate specialized bytecode to read/write the fields of a `Marshallable` class directly. This is significantly faster.
-* Annotations like `@LongConversion`, `@NanoTime`, `@FieldNumber` can influence how fields are written and read by the `WireMarshaller`.
+* Annotations like `@LongConversion`, `@NanoTime` can influence how fields are written and read by the `WireMarshaller`.
 
 Fluent API Marshalling (Manual Wiring) ::
 * Developers can use the `WireIn`/`ValueIn` and `WireOut`/`ValueOut` APIs to explicitly read and write named fields and their values.
@@ -253,7 +253,7 @@ Chronicle Wire's architecture supports schema evolution primarily through its se
 * **Adding Fields:** New fields added to a `Marshallable` class will be written by new writers. Older readers will ignore these new fields if they are not present in their class definition.
 * **Removing Fields:** Fields removed from a `Marshallable` class will not be written by new writers. Older readers expecting these fields will typically see them as `null` or default values if the data was written by a newer writer.
 * **Reordering Fields:** In text formats (YAML, JSON) and binary formats that use field names, the order of fields generally does not matter for deserialisation.
-* **Field Numbers (`@FieldNumber`):** For binary formats, annotating fields with stable `@FieldNumber` allows renaming fields in the Java class without breaking wire compatibility, as the numeric tag remains the same.
+* Application-defined numeric keys can implement `WireKey.code()`. Use fixtures to verify the deployed readers before altering a numbered record.
 
 `FIELDLESS_BINARY` is an exception; it is very sensitive to schema changes (field order, type, and count must match).
 

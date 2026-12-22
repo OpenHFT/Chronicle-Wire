@@ -34,6 +34,10 @@ import static net.openhft.chronicle.wire.SerializationStrategies.MARSHALLABLE;
  * serialization and deserialization of data. It provides methods to read data types like text,
  * binary, numeric, and temporal values, as well as support for more complex types like collections
  * and marshallable objects.
+ * <p>
+ * When the wire format supports binding, numeric reference and array readers
+ * can return views into the encoded storage. Keep the storage alive and in place
+ * for the lifetime of a bound view. Copy a value to retain it independently.
  */
 @SuppressWarnings({"rawtypes", "unchecked"})
 public interface ValueIn {
@@ -441,6 +445,10 @@ public interface ValueIn {
 
     /**
      * Reads a 64-bit integer for binding. If the provided LongValue is null, creates a new reference.
+     * <p>
+     * Formats supporting binding return a live view. Keep its backing storage alive
+     * and at the same location while using the reference. Call {@code getValue()}
+     * to retain the current number independently.
      *
      * @param value The LongValue to be populated or null.
      * @return The populated or newly created LongValue.

@@ -169,41 +169,9 @@ public class LogEntry extends SelfDescribingMarshallable {
 
 These annotations provide additional information about fields or types, primarily aiding in schema evolution, binary format stability, or human-readable documentation.
 
-=== `@FieldNumber`
+=== Explicit numeric keys
 
-Status :: Road Map
-
-Purpose :: To assign a persistent, explicit numeric identifier to a field. This is primarily used in some binary wire formats (`BINARY`, `BINARY_LIGHT`) where fields might be identified by number instead of, or in addition to, their names.
-
-Target :: Field
-
-Attributes ::
-`value` (int):: The unique numeric identifier for the field.
-
-Behaviour ::
-* **Binary Formats:** The specified field number is written to the wire instead of/alongside the field name. This allows the Java field name to be refactored (renamed) without breaking binary compatibility, as long as the `@FieldNumber` remains the same.
-* **Text Formats:** Generally has no direct effect on the output (field names are used).
-
-Use Case :: Ensuring long-term binary compatibility and allowing safe refactoring of field names in `Marshallable` classes when using number-based binary field identification.
-
-Example ::
-[source,java]
-----
-import net.openhft.chronicle.wire.FieldNumber;
-import net.openhft.chronicle.wire.SelfDescribingMarshallable;
-
-public class FinancialInstrument extends SelfDescribingMarshallable {
-    @FieldNumber(1)
-    private String instrumentId; // Was perhaps "ticker" before, renamed to "instrumentId"
-
-    @FieldNumber(2)
-    private double lastPrice;
-
-    // ...
-}
-----
-
-IMPORTANT: Ensure field numbers are unique within a class hierarchy if polymorphism and shared binary formats are involved.
+Application-defined keys can implement `WireKey.code()` for a numbered BinaryWire. Use named wire fields when a released reader must tolerate fields inserted into a record. The link:wire-schema-evolution.adoc[Schema Evolution Guide] shows how to retain a stored key through a Java rename.
 
 === `@FieldOrder`
 
@@ -287,10 +255,10 @@ AppConfig {
 
 == Best Practices for Using Annotations
 
-* **Be Purposeful:** Use annotations where they add clear value, such as improving readability in text formats (`@Comment`, `@NanoTime`), optimising binary size/performance (`@LongConversion`, `@FieldNumber`), or ensuring schema stability (`@FieldNumber`, `@FieldOrder`).
-* **Understand Format Impact:** Be aware that some annotations only affect text formats (e.g., `@Comment`), while others primarily impact binary formats (e.g., `@FieldNumber`'s core use).
+* **Be Purposeful:** Use annotations where they add clear value, such as improving readability in text formats (`@Comment`, `@NanoTime`), optimising binary size/performance (`@LongConversion`), or ensuring schema stability (`@FieldOrder`).
+* **Understand Format Impact:** Check the text representation of a converted value and the position of an ordered binary field with the actual reader.
 * **Consistency:** Apply annotations consistently across related `Marshallable` classes for predictable behaviour.
-* **Test Thoroughly:** When using annotations that affect data representation or schema (like `@LongConversion`, `@FieldNumber`, or `@FieldOrder`), thoroughly test both serialisation and deserialisation, especially across different versions of your classes if schema evolution is a concern.
+* **Test Thoroughly:** When using annotations that affect data representation or schema (like `@LongConversion` or `@FieldOrder`), thoroughly test both serialisation and deserialisation, especially across different versions of your classes if schema evolution is a concern.
 * **Consult Javadoc:** The Javadoc for each annotation is the ultimate source of truth for its specific attributes and behaviour in the version of Chronicle Wire you are using.
 * **Keep it Simple:** While powerful, avoid over-using annotations if simpler solutions suffice. The default behaviour of `SelfDescribingMarshallable` is often sufficient for many use cases.
 

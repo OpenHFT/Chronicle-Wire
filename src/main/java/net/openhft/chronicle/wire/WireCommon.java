@@ -126,14 +126,22 @@ public interface WireCommon {
     void parent(Object parent);
 
     /**
-     * If a message is marked as NOT_COMPLETE is it still present.
+     * Returns the incomplete-document policy used when reading a binary document header.
+     * {@link AbstractWire} initialises this setting from the backing bytes' shared-memory flag.
      *
-     * @return true if NOT_COMPLETE messages can be seen, false if they cannot.
+     * @return true if a header marked incomplete is treated as absent
      */
     default boolean notCompleteIsNotPresent() {
         return true;
     }
 
+    /**
+     * Sets the incomplete-document policy on implementations that support it.
+     *
+     * @param notCompleteArePresent true to treat a header marked incomplete as absent
+     * @throws UnsupportedOperationException if the implementation uses the interface default
+     * @see #notCompleteIsNotPresent()
+     */
     default void notCompleteIsNotPresent(boolean notCompleteArePresent) {
         throw new UnsupportedOperationException();
     }
