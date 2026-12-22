@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 /**
  * This class extends the WireMarshaller and provides the ability to handle unexpected fields.
  * It maps fields by their name (both in their original form and lower-cased) for easy access.
+ * Lower-casing is locale independent, so matching does not change under e.g. a Turkish default locale.
  * It overrides the method to read marshallable objects and provides specialized logic to
  * handle unexpected fields that might be present in the data source.
  */
@@ -28,8 +29,20 @@ public class WireMarshallerForUnexpectedFields<T> extends WireMarshaller<T> {
         fieldMap = new CharSequenceObjectMap<>(fields.length * 3);
         for (FieldAccess field : fields) {
             fieldMap.put(field.key.name().toString(), field);
-            fieldMap.put(field.key.name().toString().toLowerCase(), field);
+            fieldMap.put(toLowerCase(field.key.name().toString()), field);
         }
+    }
+
+    /**
+     * Lower-cases one character at a time with {@link Character#toLowerCase(char)}, exactly as
+     * {@link #readMarshallable(Object, WireIn, boolean)} does for incoming keys, so the result
+     * does not depend on the default locale (e.g. {@code I} stays {@code i} under a Turkish locale).
+     */
+    private static String toLowerCase(String name) {
+        char[] chars = name.toCharArray();
+        for (int i = 0; i < chars.length; i++)
+            chars[i] = Character.toLowerCase(chars[i]);
+        return new String(chars);
     }
 
     /**
