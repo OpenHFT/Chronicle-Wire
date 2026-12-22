@@ -21,6 +21,7 @@ import java.nio.BufferUnderflowException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Base64;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -1265,6 +1266,14 @@ public class JSONWire extends TextWire {
             }
         }
 
+        @NotNull
+        @Override
+        public JSONWire bytes(@NotNull String type, @Nullable BytesStore<?, ?> value) {
+            if (value == null)
+                return (JSONWire) super.bytes(type, value);
+            return (JSONWire) bytes(type, value.toByteArray());
+        }
+
         @SuppressWarnings("unchecked")
         @Override
         public @NotNull <K, V> JSONWire marshallable(@Nullable Map<K, V> map, @NotNull Class<K> kClass, @NotNull Class<V> vClass, boolean leaf) throws InvalidMarshallableException {
@@ -1387,6 +1396,80 @@ public class JSONWire extends TextWire {
             return true;
         }
 
+        /**
+         * Consume the single-member binary object emitted by the typed JSON writer.
+         * A plain string may be literal text even when it is valid base64.
+         */
+        @Nullable
+        byte[] readBinaryWrapper() {
+            consumePadding();
+            if (peekCode() != '{')
+                return null;
+            final long start = bytes.readPosition();
+            final long startOfLine = lineStart;
+            boolean consumed = false;
+            try {
+                bytes.readSkip(1);
+                consumePadding();
+                if (peekCode() != '"')
+                    return null;
+                final StringBuilder text = new StringBuilder();
+                textTo(text);
+                if (!"@!binary".contentEquals(text))
+                    return null;
+                consumePadding();
+                if (readCode() != ':')
+                    return null;
+                consumePadding();
+                if (peekCode() != '"')
+                    return null;
+                textTo(text);
+                consumePadding();
+                if (readCode() != '}')
+                    return null;
+                final byte[] decoded;
+                try {
+                    decoded = Base64.getDecoder().decode(text.toString());
+                } catch (IllegalArgumentException e) {
+                    throw new IORuntimeException("Invalid base64 in JSON @!binary value", e);
+                }
+                consumePadding(1);
+                consumed = true;
+                return decoded;
+            } finally {
+                if (!consumed) {
+                    bytes.readPosition(start);
+                    lineStart = startOfLine;
+                }
+            }
+        }
+
+        @Override
+        public byte[] bytes(byte[] using) {
+            final byte[] decoded = readBinaryWrapper();
+            if (decoded == null)
+                return super.bytes(using);
+            if (using == null || using.length != decoded.length)
+                return decoded;
+            System.arraycopy(decoded, 0, using, 0, decoded.length);
+            return using;
+        }
+
+        @Override
+        @NotNull
+        public WireIn bytes(@NotNull ReadBytesMarshallable reader) {
+            final byte[] decoded = readBinaryWrapper();
+            if (decoded == null)
+                return super.bytes(reader);
+            final Bytes<?> payload = Bytes.wrapForRead(decoded);
+            try {
+                reader.readMarshallable(payload);
+            } finally {
+                payload.releaseLast();
+            }
+            return JSONWire.this;
+        }
+
         @Override
         public @Nullable Object object() throws InvalidMarshallableException {
             return useTypes ? parseType() : super.object();
@@ -1442,6 +1525,9 @@ public class JSONWire extends TextWire {
          * @throws InvalidMarshallableException If there's an issue with unmarshalling the data.
          */
         private Object parseType() throws InvalidMarshallableException {
+            final byte[] binary = readBinaryWrapper();
+            if (binary != null)
+                return BytesStore.wrap(binary);
             if (!hasTypeDefinition()) {
                 return super.object();
             } else {
@@ -1477,6 +1563,16 @@ public class JSONWire extends TextWire {
          * @throws ClassCastException If there's a type mismatch between the provided class or instance and the type definition.
          */
         private <E> E parseType(@Nullable E using, @Nullable Class<? extends E> clazz, boolean bestEffort) throws InvalidMarshallableException {
+            if (clazz == Bytes.class || clazz == BytesStore.class || clazz == byte[].class || clazz == Object.class || clazz == null) {
+                final byte[] binary = readBinaryWrapper();
+                if (binary != null) {
+                    if (clazz == byte[].class)
+                        return Jvm.uncheckedCast(binary);
+                    if (clazz == Bytes.class)
+                        return Jvm.uncheckedCast(Bytes.wrapForRead(binary));
+                    return Jvm.uncheckedCast(BytesStore.wrap(binary));
+                }
+            }
 
             Type aClass = consumeTypeLiteral(null);
             if (aClass != null)
