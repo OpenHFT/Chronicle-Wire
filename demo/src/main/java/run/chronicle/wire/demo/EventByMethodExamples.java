@@ -308,8 +308,10 @@ public class EventByMethodExamples {
         }
 
         public MyTypes text(CharSequence value) {
-            text.setLength(0);
-            text.append(value);
+            if (value != text) {
+                text.setLength(0);
+                text.append(value);
+            }
             return this;
         }
 
