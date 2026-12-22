@@ -128,10 +128,9 @@ public class JSON222Test extends WireTestCommon {
 
             if (fail) {
                 // If the test iteration is expected to fail, check the expected output against a reference file
-                @NotNull String path = file.getPath();
-                @NotNull final File file2 = new File(path.replaceAll("\\b._", "e-")
-                        .replaceAll("\\.json", ".yaml"));
-
+                String name = file.getName();
+                String caseId = name.substring("n_".length(), name.length() - ".json".length());
+                File file2 = new File(file.getParentFile(), "e-" + caseId + ".yaml");
                 if (!file2.exists())
                     throw new AssertionError("Expected to fail\n" + bytes2);
                 String expected = new String(Files.readAllBytes(file2.toPath()), StandardCharsets.UTF_8);
