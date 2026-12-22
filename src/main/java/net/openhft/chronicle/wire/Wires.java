@@ -1306,10 +1306,13 @@ public enum Wires {
      */
     @NotNull
     public static BinaryWire binaryWireForWrite(Bytes<?> in, long position, long length) {
+        if (position < 0 || length < 0)
+            throw new IllegalArgumentException("position=" + position + ", length=" + length);
+        long writeLimit = Math.addExact(position, length);
         BinaryWire wire = WIRE_TL.get();
         VanillaBytes bytes = (VanillaBytes) wire.bytes();
         bytes.bytesStore(in.bytesStore(), 0, position);
-        bytes.writeLimit(position + length);
+        bytes.writeLimit(writeLimit);
         return wire;
     }
 
