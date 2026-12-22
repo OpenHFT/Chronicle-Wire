@@ -1024,7 +1024,7 @@ public class WireMarshaller<T> {
             try {
                 if (type.isArray()) {
                     if (type.getComponentType() == byte.class)
-                        return new ByteArrayFieldAccess(field);
+                        return new ByteArrayFieldAccess(field, defaultObject);
                     return new ArrayFieldAccess(field);
                 }
                 if (EnumSet.class.isAssignableFrom(type)) {
@@ -1104,6 +1104,8 @@ public class WireMarshaller<T> {
                             isLeaf = false;
 
                         Object defaultValue = defaultObject == null ? null : field.get(defaultObject);
+                        if (defaultValue instanceof SelfDescribingMarshallable && MarshallableDefaultFieldAccess.reflective(defaultValue))
+                            return new MarshallableDefaultFieldAccess(field, isLeaf, defaultObject, (SelfDescribingMarshallable) defaultValue);
                         if (defaultValue != null && defaultValue instanceof Resettable && !(defaultValue instanceof DynamicEnum))
                             return new ResettableFieldAccess(field, isLeaf, defaultValue);
 
@@ -1513,6 +1515,71 @@ public class WireMarshaller<T> {
         }
     }
 
+    static class MarshallableDefaultFieldAccess extends ObjectFieldAccess {
+        private static final ClassLocal<Boolean> REFLECTIVE = ClassLocal.withInitial(type -> {
+            try {
+                return type.getMethod("readMarshallable", WireIn.class).getDeclaringClass() == Marshallable.class
+                        && type.getMethod("writeMarshallable", WireOut.class).getDeclaringClass() == Marshallable.class
+                        && type.getMethod("reset").getDeclaringClass() == Marshallable.class;
+            } catch (NoSuchMethodException e) {
+                throw new AssertionError(e);
+            }
+        });
+
+        static boolean reflective(Object value) {
+            return REFLECTIVE.get(value.getClass());
+        }
+
+        // Resolve after both marshallers are constructed. DTO types can refer to one another.
+        private static final ClassLocal<FieldAccess[]> SCALAR_DEFAULT_FIELDS = ClassLocal.withInitial(type -> {
+            FieldAccess[] fields = WIRE_MARSHALLER_CL.get(type).fields;
+            for (FieldAccess field : fields) {
+                if (!field.field.getType().isPrimitive() && field.field.getType() != String.class)
+                    return NO_FIELDS;
+            }
+            return fields;
+        });
+
+        private final Object defaultOwner;
+        private final SelfDescribingMarshallable template;
+
+        MarshallableDefaultFieldAccess(Field field, Boolean isLeaf, Object defaultOwner, SelfDescribingMarshallable template) {
+            super(field, isLeaf);
+            this.defaultOwner = defaultOwner;
+            this.template = template;
+        }
+
+        @Override
+        protected void copy(Object from, Object to) throws IllegalAccessException {
+            if (from != defaultOwner) {
+                super.copy(from, to);
+                return;
+            }
+            if (to == defaultOwner)
+                return;
+            Object existing = field.get(to);
+            // The enclosing constructor can specialise the defaults of the nested type.
+            if (existing == null || existing == template || existing.getClass() != template.getClass()) {
+                field.set(to, Wires.deepCopy(template));
+                return;
+            }
+            FieldAccess[] scalarFields = SCALAR_DEFAULT_FIELDS.get(template.getClass());
+            if (scalarFields.length == 0) {
+                Wires.copyTo(template, existing);
+                return;
+            }
+            for (FieldAccess scalar : scalarFields)
+                scalar.copy(template, existing);
+        }
+
+        @Override
+        protected void setValue(Object target, ValueIn read, boolean overwrite) throws IllegalAccessException {
+            if (target != defaultOwner && field.get(target) == template)
+                field.set(target, Wires.deepCopy(template));
+            super.setValue(target, read, overwrite);
+        }
+    }
+
     static class ResettableFieldAccess extends ObjectFieldAccess {
         private final Object defaultValue;
 
@@ -1565,11 +1632,11 @@ public class WireMarshaller<T> {
      * and to various sources, using unsafe operations for performance optimization.
      */
     static class StringBuilderFieldAccess extends FieldAccess {
-        private StringBuilder defaultValue;
+        private final Object defaultOwner;
 
-        public StringBuilderFieldAccess(@NotNull Field field, @Nullable Object defaultObject) throws IllegalAccessException {
+        public StringBuilderFieldAccess(@NotNull Field field, @Nullable Object defaultObject) {
             super(field, true);
-            this.defaultValue = defaultObject == null ? null : (StringBuilder) field.get(defaultObject);
+            this.defaultOwner = defaultObject;
         }
 
         @Override
@@ -1581,7 +1648,7 @@ public class WireMarshaller<T> {
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
             StringBuilder sb = unsafeGetObject(o, offset);
-            if (sb == null) {
+            if (sb == null || sharesDefault(o, sb)) {
                 sb = new StringBuilder();
                 unsafePutObject(o, offset, sb);
             }
@@ -1589,22 +1656,8 @@ public class WireMarshaller<T> {
                 unsafePutObject(o, offset, null);
         }
 
-        @Override
-        protected void setDefaultValue(Object defaultObject, Object o) throws IllegalAccessException {
-            if (defaultValue == null) {
-                super.setDefaultValue(defaultObject, o);
-                return;
-            }
-
-            StringBuilder sb = unsafeGetObject(o, offset);
-            if (sb == defaultValue)
-                return;
-            if (sb == null) {
-                sb = new StringBuilder();
-                unsafePutObject(o, offset, sb);
-            }
-            sb.setLength(0);
-            sb.append(defaultValue);
+        private boolean sharesDefault(Object owner, StringBuilder value) {
+            return defaultOwner != null && owner != defaultOwner && value == unsafeGetObject(defaultOwner, offset);
         }
 
         @Override
@@ -1621,15 +1674,18 @@ public class WireMarshaller<T> {
         protected void copy(Object from, Object to) {
             final StringBuilder fromSequence = unsafeGetObject(from, offset);
             StringBuilder toSequence = unsafeGetObject(to, offset);
-
+            if (from == to)
+                return;
             if (fromSequence == null) {
                 unsafePutObject(to, offset, null);
                 return;
-            } else if (toSequence == null) {
-                toSequence = new StringBuilder();
-                unsafePutObject(to, offset, toSequence);
             }
-
+            if (toSequence == null || sharesDefault(to, toSequence)) {
+                unsafePutObject(to, offset, new StringBuilder(fromSequence));
+                return;
+            }
+            if (toSequence == fromSequence)
+                return;
             toSequence.setLength(0);
             toSequence.append(fromSequence);
         }
@@ -1812,8 +1868,30 @@ public class WireMarshaller<T> {
      */
     static class ByteArrayFieldAccess extends FieldAccess {
 
-        ByteArrayFieldAccess(@NotNull Field field) {
+        private final Object defaultOwner;
+
+        ByteArrayFieldAccess(@NotNull Field field, Object defaultOwner) {
             super(field);
+            this.defaultOwner = defaultOwner;
+        }
+
+        @Override
+        protected void copy(Object from, Object to) throws IllegalAccessException {
+            if (from != defaultOwner) {
+                super.copy(from, to);
+                return;
+            }
+            if (from == to)
+                return;
+            byte[] source = (byte[]) field.get(from);
+            byte[] target = (byte[]) field.get(to);
+            if (source == null) {
+                field.set(to, null);
+            } else if (source == target || target == null || target.length != source.length) {
+                field.set(to, source.clone());
+            } else {
+                System.arraycopy(source, 0, target, 0, source.length);
+            }
         }
 
         @Override
@@ -1829,15 +1907,16 @@ public class WireMarshaller<T> {
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) throws IllegalAccessException {
-            final Object arr = field.get(o);
+            byte[] arr = (byte[]) field.get(o);
             if (read.isNull()) {
                 if (arr != null)
                     field.set(o, null);
                 return;
             }
-            byte[] arr2 = read.bytes((byte[]) arr);
-            if (arr2 != arr)
-                field.set(o, arr2);
+            boolean sharesDefault = arr != null && defaultOwner != null && o != defaultOwner && arr == field.get(defaultOwner);
+            byte[] value = read.bytes(sharesDefault ? null : arr);
+            if (value != arr)
+                field.set(o, value);
         }
 
         @Override
@@ -1955,7 +2034,7 @@ public class WireMarshaller<T> {
                 return;
             }
             EnumSet coll = (EnumSet) field.get(o);
-            if (coll == null) {
+            if (coll == null || (defaults != null && o != defaults && coll == field.get(defaults))) {
                 coll = enumSetSupplier.get();
                 field.set(o, coll);
             }
@@ -1980,6 +2059,8 @@ public class WireMarshaller<T> {
                 return;
             }
             EnumSet coll = (EnumSet) field.get(to);
+            if (coll == fromColl)
+                return;
             if (coll == null) {
                 coll = enumSetSupplier.get();
                 field.set(to, coll);
@@ -2027,6 +2108,39 @@ public class WireMarshaller<T> {
      * the class provides flexibility by allowing users to supply custom collection creation logic if needed.
      */
     static class CollectionFieldAccess extends FieldAccess {
+
+        private static final Set<Class<?>> UNWRITABLE_COLLECTION_TYPES = new HashSet<>(Arrays.asList(
+                Arrays.asList().getClass(),
+                Collections.emptyList().getClass(),
+                Collections.singletonList(null).getClass(),
+                Collections.unmodifiableCollection(Collections.emptyList()).getClass(),
+                Collections.unmodifiableList(new LinkedList<>()).getClass(),
+                Collections.unmodifiableList(new ArrayList<>()).getClass(),
+                Collections.emptySet().getClass(),
+                Collections.singleton(null).getClass(),
+                Collections.unmodifiableSet(Collections.emptySet()).getClass(),
+                Collections.unmodifiableSortedSet(new TreeSet<>()).getClass(),
+                Collections.unmodifiableNavigableSet(new TreeSet<>()).getClass()
+        ));
+
+        static boolean isUnwritableJdkCollection(Class<?> implementation) {
+            return UNWRITABLE_COLLECTION_TYPES.contains(implementation)
+                    || implementation.getName().startsWith("java.util.ImmutableCollections$");
+        }
+
+        // Fixed-size, singleton, empty, unmodifiable, and Java 9+ ImmutableCollections views reject clear or add.
+        static Collection writableCollection(Field field, Object target, Collection current,
+                                             Supplier<Collection> supplier) throws IllegalAccessException {
+            if (current == null || !isUnwritableJdkCollection(current.getClass()))
+                return current;
+            Collection replacement = supplier.get();
+            field.set(target, replacement);
+            return replacement;
+        }
+
+        static Collection writableList(Field field, Object target, Collection current) throws IllegalAccessException {
+            return writableCollection(field, target, current, ArrayList::new);
+        }
 
         // Supplier to provide a new instance of a Collection
         @NotNull
@@ -2141,29 +2255,48 @@ public class WireMarshaller<T> {
 
         @Override
         protected void copy(Object from, Object to) throws IllegalAccessException {
+            copyCollection(from, to, false);
+        }
+
+        @Override
+        protected void setDefaultValue(Object defaults, Object target) throws IllegalAccessException {
+            if (defaults != target)
+                copyCollection(defaults, target, true);
+        }
+
+        private void copyCollection(Object from, Object to, boolean restoringDefaults) throws IllegalAccessException {
             Collection fromColl = (Collection) field.get(from);
             if (fromColl == null) {
                 field.set(to, null);
                 return;
             }
-            Collection coll = (Collection) field.get(to);
-            if (coll == null) {
+            if (from == to)
+                return;
+            Collection coll = CollectionFieldAccess.writableCollection(field, to, (Collection) field.get(to), collectionSupplier);
+            if (coll == fromColl && !restoringDefaults)
+                return;
+            if (coll == null || coll == fromColl) {
                 coll = collectionSupplier.get();
                 field.set(to, coll);
             }
             coll.clear();
-            if (!fromColl.isEmpty())
+            if (restoringDefaults) {
+                for (Object item : fromColl)
+                    coll.add(item instanceof SelfDescribingMarshallable ? Wires.deepCopy((SelfDescribingMarshallable) item) : item);
+            } else {
                 coll.addAll(fromColl);
+            }
         }
 
         @Override
         protected void readValue(Object o, Object defaults, ValueIn read, boolean overwrite) throws IllegalAccessException {
             if (!read.isPresent()) {
-                super.readValue(o, defaults, read, overwrite);
+                if (overwrite && defaults != null)
+                    setDefaultValue(defaults, o);
                 return;
             }
-            Collection coll = (Collection) field.get(o);
-            if (coll == null) {
+            Collection coll = CollectionFieldAccess.writableCollection(field, o, (Collection) field.get(o), collectionSupplier);
+            if (coll == null || (defaults != null && o != defaults && coll == field.get(defaults))) {
                 coll = collectionSupplier.get();
                 field.set(o, coll);
             }
@@ -2177,9 +2310,7 @@ public class WireMarshaller<T> {
                 if (defaultColl == null) {
                     field.set(o, null);
                 } else {
-                    coll.clear();
-                    if (!defaultColl.isEmpty())
-                        coll.addAll(defaultColl);
+                    setDefaultValue(defaults, o);
                 }
             }
         }
@@ -2280,13 +2411,27 @@ public class WireMarshaller<T> {
 
         @Override
         protected void copy(Object from, Object to) throws IllegalAccessException {
+            copyStringCollection(from, to, false);
+        }
+
+        @Override
+        protected void setDefaultValue(Object defaults, Object target) throws IllegalAccessException {
+            if (defaults != target)
+                copyStringCollection(defaults, target, true);
+        }
+
+        private void copyStringCollection(Object from, Object to, boolean restoringDefaults) throws IllegalAccessException {
             Collection fromColl = (Collection) field.get(from);
             if (fromColl == null) {
                 field.set(to, null);
                 return;
             }
-            Collection coll = (Collection) field.get(to);
-            if (coll == null) {
+            if (from == to)
+                return;
+            Collection coll = CollectionFieldAccess.writableCollection(field, to, (Collection) field.get(to), collectionSupplier);
+            if (coll == fromColl && !restoringDefaults)
+                return;
+            if (coll == null || coll == fromColl) {
                 coll = collectionSupplier.get();
                 field.set(to, coll);
             }
@@ -2298,11 +2443,12 @@ public class WireMarshaller<T> {
         @Override
         protected void readValue(Object o, Object defaults, ValueIn read, boolean overwrite) throws IllegalAccessException {
             if (!read.isPresent()) {
-                super.readValue(o, defaults, read, overwrite);
+                if (overwrite && defaults != null)
+                    setDefaultValue(defaults, o);
                 return;
             }
-            Collection coll = (Collection) field.get(o);
-            if (coll == null) {
+            Collection coll = CollectionFieldAccess.writableCollection(field, o, (Collection) field.get(o), collectionSupplier);
+            if (coll == null || (defaults != null && o != defaults && coll == field.get(defaults))) {
                 coll = collectionSupplier.get();
                 field.set(o, coll);
             } else if (!coll.isEmpty()) {
@@ -2339,6 +2485,26 @@ public class WireMarshaller<T> {
      * and provides functionality to work with the key-value pairs within the map.
      */
     static class MapFieldAccess extends FieldAccess {
+
+        private static final Set<Class<?>> UNWRITABLE_MAP_TYPES = new HashSet<>(Arrays.asList(
+                Collections.emptyMap().getClass(),
+                Collections.singletonMap(null, null).getClass(),
+                Collections.unmodifiableMap(Collections.emptyMap()).getClass(),
+                Collections.unmodifiableSortedMap(new TreeMap<>()).getClass(),
+                Collections.unmodifiableNavigableMap(new TreeMap<>()).getClass()
+        ));
+
+        static Map writableMap(Field field, Object target, Map current, Supplier<Map> supplier) throws IllegalAccessException {
+            if (current == null)
+                return null;
+            Class<?> implementation = current.getClass();
+            if (!UNWRITABLE_MAP_TYPES.contains(implementation)
+                    && !implementation.getName().startsWith("java.util.ImmutableCollections$"))
+                return current;
+            Map replacement = supplier.get();
+            field.set(target, replacement);
+            return replacement;
+        }
 
         // Supplier that provides new instances of the underlying map type
         @NotNull
@@ -2398,18 +2564,30 @@ public class WireMarshaller<T> {
 
         @Override
         protected void copy(Object from, Object to) throws IllegalAccessException {
+            copyMap(from, to, false);
+        }
+
+        @Override
+        protected void setDefaultValue(Object defaults, Object target) throws IllegalAccessException {
+            if (defaults != target)
+                copyMap(defaults, target, true);
+        }
+
+        private void copyMap(Object from, Object to, boolean restoringDefaults) throws IllegalAccessException {
             Map fromMap = (Map) field.get(from);
             if (fromMap == null) {
                 field.set(to, null);
                 return;
             }
+            if (from == to)
+                return;
 
-            Map map = (Map) field.get(to);
-            if (map == null) {
+            Map map = writableMap(field, to, (Map) field.get(to), collectionSupplier);
+            if (map == fromMap && !restoringDefaults)
+                return;
+            if (map == null || map == fromMap) {
                 map = collectionSupplier.get();
                 field.set(to, map);
-            } else if (!map.isEmpty()) {
-                map.clear();
             }
             map.clear();
             if (!fromMap.isEmpty())
@@ -2419,11 +2597,12 @@ public class WireMarshaller<T> {
         @Override
         protected void readValue(Object o, Object defaults, ValueIn read, boolean overwrite) throws IllegalAccessException, InvalidMarshallableException {
             if (!read.isPresent()) {
-                super.readValue(o, defaults, read, overwrite);
+                if (overwrite && defaults != null)
+                    setDefaultValue(defaults, o);
                 return;
             }
-            Map map = (Map) field.get(o);
-            if (map == null) {
+            Map map = writableMap(field, o, (Map) field.get(o), collectionSupplier);
+            if (map == null || (defaults != null && o != defaults && map == field.get(defaults))) {
                 map = collectionSupplier.get();
                 field.set(o, map);
             } else if (!map.isEmpty()) {
