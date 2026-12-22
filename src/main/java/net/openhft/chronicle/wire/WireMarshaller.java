@@ -11,6 +11,7 @@ import net.openhft.chronicle.core.OS;
 import net.openhft.chronicle.core.UnsafeMemory;
 import net.openhft.chronicle.core.io.*;
 import net.openhft.chronicle.core.scoped.ScopedResource;
+import net.openhft.chronicle.core.util.CoreDynamicEnum;
 import net.openhft.chronicle.core.util.ClassLocal;
 import net.openhft.chronicle.core.util.ClassNotFoundRuntimeException;
 import net.openhft.chronicle.core.util.ObjectUtils;
@@ -1104,7 +1105,7 @@ public class WireMarshaller<T> {
                             isLeaf = false;
 
                         Object defaultValue = defaultObject == null ? null : field.get(defaultObject);
-                        if (defaultValue instanceof SelfDescribingMarshallable && MarshallableDefaultFieldAccess.reflective(defaultValue))
+                        if (defaultValue instanceof SelfDescribingMarshallable && !(defaultValue instanceof CoreDynamicEnum) && MarshallableDefaultFieldAccess.reflective(defaultValue))
                             return new MarshallableDefaultFieldAccess(field, isLeaf, defaultObject, (SelfDescribingMarshallable) defaultValue);
                         if (defaultValue != null && defaultValue instanceof Resettable && !(defaultValue instanceof DynamicEnum))
                             return new ResettableFieldAccess(field, isLeaf, defaultValue);
@@ -1331,6 +1332,16 @@ public class WireMarshaller<T> {
          */
         protected void setDefaultValue(Object defaultObject, Object o) throws IllegalAccessException {
             copy(defaultObject, o);
+        }
+
+        /**
+         * Returns the element to store when a container is restored from the defaults. A self-describing
+         * element is copied so that each object owns it. A dynamic enum constant keeps its identity.
+         */
+        static Object ownedElement(Object element) {
+            return element instanceof SelfDescribingMarshallable && !(element instanceof CoreDynamicEnum)
+                    ? Wires.deepCopy((SelfDescribingMarshallable) element)
+                    : element;
         }
 
         /**
@@ -1829,6 +1840,27 @@ public class WireMarshaller<T> {
         }
 
         @Override
+        protected void readValue(Object o, Object defaults, ValueIn read, boolean overwrite) throws IllegalAccessException, InvalidMarshallableException {
+            if (read.isPresent())
+                super.readValue(o, defaults, read, overwrite);
+            else if (overwrite && defaults != null)
+                setDefaultValue(defaults, o);
+        }
+
+        @Override
+        protected void setDefaultValue(Object defaults, Object target) throws IllegalAccessException {
+            if (defaults == target)
+                return;
+            copy(defaults, target);
+            Object array = field.get(target);
+            if (array instanceof Object[]) {
+                Object[] elements = (Object[]) array;
+                for (int i = 0; i < elements.length; i++)
+                    elements[i] = ownedElement(elements[i]);
+            }
+        }
+
+        @Override
         protected void copy(Object from, Object to) throws IllegalAccessException {
             if (from == to)
                 return;
@@ -2047,7 +2079,8 @@ public class WireMarshaller<T> {
         @Override
         protected void readValue(Object o, Object defaults, ValueIn read, boolean overwrite) throws IllegalAccessException {
             if (!read.isPresent()) {
-                super.readValue(o, defaults, read, overwrite);
+                if (overwrite && defaults != null)
+                    setDefaultValue(defaults, o);
                 return;
             }
             EnumSet coll = (EnumSet) field.get(o);
@@ -2070,15 +2103,25 @@ public class WireMarshaller<T> {
 
         @Override
         protected void copy(final Object from, final Object to) throws IllegalAccessException {
+            copyEnumSet(from, to, false);
+        }
+
+        @Override
+        protected void setDefaultValue(Object defaults, Object target) throws IllegalAccessException {
+            if (defaults != target)
+                copyEnumSet(defaults, target, true);
+        }
+
+        private void copyEnumSet(final Object from, final Object to, final boolean restoringDefaults) throws IllegalAccessException {
             EnumSet fromColl = (EnumSet) field.get(from);
             if (fromColl == null) {
                 field.set(to, null);
                 return;
             }
             EnumSet coll = (EnumSet) field.get(to);
-            if (coll == fromColl)
+            if (coll == fromColl && !restoringDefaults)
                 return;
-            if (coll == null) {
+            if (coll == null || coll == fromColl) {
                 coll = enumSetSupplier.get();
                 field.set(to, coll);
             }
@@ -2299,7 +2342,7 @@ public class WireMarshaller<T> {
             coll.clear();
             if (restoringDefaults) {
                 for (Object item : fromColl)
-                    coll.add(item instanceof SelfDescribingMarshallable ? Wires.deepCopy((SelfDescribingMarshallable) item) : item);
+                    coll.add(ownedElement(item));
             } else {
                 coll.addAll(fromColl);
             }
@@ -2607,8 +2650,12 @@ public class WireMarshaller<T> {
                 field.set(to, map);
             }
             map.clear();
-            if (!fromMap.isEmpty())
+            if (restoringDefaults) {
+                for (Map.Entry<?, ?> entry : ((Map<?, ?>) fromMap).entrySet())
+                    map.put(entry.getKey(), ownedElement(entry.getValue()));
+            } else {
                 map.putAll(fromMap);
+            }
         }
 
         @Override
@@ -2630,9 +2677,7 @@ public class WireMarshaller<T> {
                 if (defaultMap == null) {
                     field.set(o, null);
                 } else {
-                    map.clear();
-                    if (!defaultMap.isEmpty())
-                        map.putAll(defaultMap);
+                    setDefaultValue(defaults, o);
                 }
             }
         }
