@@ -62,7 +62,7 @@ public class WireMarshallerForUnexpectedFields<T> extends WireMarshaller<T> {
             int next = 0;
             if (overwrite) {
                 for (FieldAccess field : fields) {
-                    field.copy(defaultValue(), t);
+                    field.restoreOmittedValue(defaultValue(), t);
                 }
             }
             while (in.hasMore()) {

@@ -1335,6 +1335,17 @@ public class WireMarshaller<T> {
         }
 
         /**
+         * Restores the default of a field before a message is read, so that a field the message omits
+         * has its default. Containers are owned by {@code o}, as in {@link #setDefaultValue}.
+         *
+         * @param defaultObject A reference unmodified instance of this class.
+         * @param o             Object to restore the value in.
+         */
+        void restoreOmittedValue(Object defaultObject, Object o) throws IllegalAccessException {
+            setDefaultValue(defaultObject, o);
+        }
+
+        /**
          * Returns the element to store when a container is restored from the defaults. A self-describing
          * element is copied so that each object owns it. A dynamic enum constant keeps its identity.
          */
@@ -1613,6 +1624,15 @@ public class WireMarshaller<T> {
             }
 
             super.setDefaultValue(defaultObject, o);
+        }
+
+        /**
+         * Copies the reference, as {@link #readValue} does for an omitted field. Calling reset() would
+         * replace values set by the enclosing constructor with the defaults of the nested class.
+         */
+        @Override
+        void restoreOmittedValue(Object defaultObject, Object o) throws IllegalAccessException {
+            copy(defaultObject, o);
         }
     }
 
