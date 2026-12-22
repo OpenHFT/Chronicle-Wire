@@ -155,6 +155,14 @@ If you have custom framing, ensure it's correct.
 * Use `DocumentContext` correctly with `try-with-resources` to ensure proper document finalisation and reading.
 * Investigate the source of potential data corruption (network issues, disk errors, bugs in writing logic).
 
+=== Empty Binary Documents Written by Older Versions
+
+Up to and including 2026.12, committing a data document with no content to `BINARY` or `FIELDLESS_BINARY` left the header `00000000`.
+A reader treats that value as unwritten space, so `readingDocument()` reports no document and later documents in the same `Bytes` are not reached.
+
+Later versions write one padding byte in an empty data document. Its header is `00000001`, and both older and newer readers continue past it.
+Data already stored with a `00000000` header is not repaired. If a reader stops early on such data, write the documents again with a newer writer.
+
 === Class Aliasing and Polymorphism Issues
 
 * **Symptoms:** `ClassNotFoundException`, or deserialisation into a base type instead of the expected subtype.
