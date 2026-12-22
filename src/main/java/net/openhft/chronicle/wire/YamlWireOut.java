@@ -909,7 +909,8 @@ public abstract class YamlWireOut<T extends YamlWireOut<T>> extends AbstractWire
         /**
          * Adds a timestamp to the output in a predefined format.
          * The method appends the timestamp as a comment in YAML, depending on the range and precision
-         * of the given timestamp value. The timestamp could be in milliseconds or with nanosecond precision.
+         * of the given timestamp value. The timestamp could be in milliseconds or with nanosecond precision
+         * (nine fraction digits).
          *
          * @param i64 The timestamp value to be appended.
          */
@@ -929,7 +930,7 @@ public abstract class YamlWireOut<T extends YamlWireOut<T>> extends AbstractWire
                 bytes.appendDateMillis(millis);
                 bytes.append("T");
                 bytes.appendTimeMillis(millis);
-                bytes.append((char) ('0' + nanos / 100000));
+                // six sub-millisecond digits, giving nine fraction digits in total
                 bytes.append((char) ('0' + nanos / 100000 % 10));
                 bytes.append((char) ('0' + nanos / 10000 % 10));
                 bytes.append((char) ('0' + nanos / 1000 % 10));
