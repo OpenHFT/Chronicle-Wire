@@ -34,6 +34,7 @@ import java.math.BigInteger;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.text.ParseException;
+import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.time.*;
 import java.util.*;
@@ -1389,6 +1390,8 @@ public enum Wires {
     enum SerializeJavaLang implements Function<Class<?>, SerializationStrategy> {
         INSTANCE;
 
+        private static final boolean STRICT_DATE_PARSING = Jvm.getBoolean("wire.strictDateParsing");
+
         // Constants for date formatting.
         private static final String SDF_4_STRING = "yyyy-MM-dd";
 
@@ -1419,15 +1422,60 @@ public enum Wires {
             return out.writeString(format);
         }
 
-                /**
-         * Attempts to parse a date string from a ValueIn object and return a corresponding Date object.
+        /**
+         * Reads a numeric epoch or a formatted date. With the startup property
+         * {@code wire.strictDateParsing=true}, formatted dates must contain valid
+         * calendar fields and the parser must consume the complete trimmed value.
+         * In an ISO-style timestamp, one to nine fractional digits represent decimal fractions
+         * of a second. Timestamps retain nanoseconds and Date values retain whole milliseconds.
          *
          * @param in The ValueIn object containing the date string.
          * @return A Date object representing the parsed date.
          * @throws IORuntimeException if the provided string cannot be parsed into a valid date.
          */
         public static Date parseDate(ValueIn in) {
-            final String text = in.text().trim();
+            String text = in.text().trim();
+            return parseDate(text, fractionNanos(text));
+        }
+
+        private static Timestamp readTimestamp(ValueIn in) {
+            String text = in.text().trim();
+            int nanos = fractionNanos(text);
+            Timestamp result = new Timestamp(parseDate(text, nanos).getTime());
+            if (nanos >= 0)
+                result.setNanos(nanos);
+            return result;
+        }
+
+        private static int fractionNanos(String text) {
+            if (!STRICT_DATE_PARSING)
+                return -1;
+            if (text.length() <= 20 || text.charAt(4) != '-' || text.charAt(7) != '-'
+                    || text.charAt(10) != 'T' || text.charAt(13) != ':'
+                    || text.charAt(16) != ':' || text.charAt(19) != '.')
+                return -1;
+            int end = text.indexOf(' ', 20);
+            if (end < 0)
+                return -1;
+            if (end < 21 || end > 29)
+                throw new IORuntimeException(new ParseException("Expected one to nine fractional digits", 20));
+            int nanos = 0;
+            for (int i = 20; i < end; i++) {
+                int digit = text.charAt(i) - '0';
+                if (digit < 0 || digit > 9)
+                    throw new IORuntimeException(new ParseException("Expected a fractional digit", i));
+                nanos = nanos * 10 + digit;
+            }
+            for (int i = end; i < 29; i++)
+                nanos *= 10;
+            return nanos;
+        }
+
+        private static Date parseDate(String text, int nanos) {
+            if (nanos >= 0) {
+                // SimpleDateFormat takes integer milliseconds regardless of the field width.
+                text = text.substring(0, 20) + nanos / 1_000_000 + text.substring(text.indexOf(' ', 20));
+            }
 
             // Check if the input string is empty.
             if (text.length() < 1) {
@@ -1459,7 +1507,7 @@ public enum Wires {
                 try {
                     synchronized (SDF_4) {
                         // Since we ruled out it is a number and SDF_$ is the only one with this length it must be SDF_4
-                        return SDF_4.parse(text);
+                        return parseFormatted(SDF_4, text);
                     }
                 } catch (ParseException pe) {
                     throw new IORuntimeException(pe);
@@ -1470,7 +1518,7 @@ public enum Wires {
             // Todo: optimize away exception chaining
             try {
                 synchronized (SDF_2) {
-                    return SDF_2.parse(text);
+                    return parseFormatted(SDF_2, text);
                 }
             } catch (ParseException ignored) {
                 // This exception is ignored to allow for further parsing attempts with other formats.
@@ -1478,7 +1526,7 @@ public enum Wires {
 
             synchronized (SDF) {
                 try {
-                    return SDF.parse(text);
+                    return parseFormatted(SDF, text);
                 } catch (ParseException ignored) {
                     // This exception is ignored to allow for further parsing attempts with other formats.
                 }
@@ -1487,12 +1535,26 @@ public enum Wires {
             // Final attempt with another format.
             try {
                 synchronized (SDF_3) {
-                    return SDF_3.parse(text);
+                    return parseFormatted(SDF_3, text);
                 }
             } catch (ParseException pe3) {
                 // If this final parsing attempt fails, throw an exception.
                 throw new IORuntimeException("unable to parse: " + text, pe3);
             }
+        }
+
+        private static Date parseFormatted(SimpleDateFormat format, String text) throws ParseException {
+            if (!STRICT_DATE_PARSING)
+                return format.parse(text);
+            // Parsing a named zone can change the formatter also used by the writer.
+            SimpleDateFormat reader = (SimpleDateFormat) format.clone();
+            reader.setLenient(false);
+            ParsePosition pos = new ParsePosition(0);
+            Date date = reader.parse(text, pos);
+            if (date == null || pos.getIndex() != text.length())
+                throw new ParseException("Invalid date: " + text,
+                        pos.getErrorIndex() >= 0 ? pos.getErrorIndex() : pos.getIndex());
+            return date;
         }
 
         /**
@@ -1618,7 +1680,7 @@ public enum Wires {
                     return ScalarStrategy.of(Instant.class, (o, in) -> Instant.parse(in.text()));
 
                 case "java.sql.Timestamp":
-                    return ScalarStrategy.of(Timestamp.class, (o, in) -> new Timestamp(parseDate(in).getTime()));
+                    return ScalarStrategy.of(Timestamp.class, (o, in) -> readTimestamp(in));
 
                 case "java.util.GregorianCalendar":
                     return ScalarStrategy.of(GregorianCalendar.class, (o, in) -> GregorianCalendar.from(in.zonedDateTime()));
