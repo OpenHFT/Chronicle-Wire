@@ -4,6 +4,7 @@
 package net.openhft.chronicle.wire;
 
 import net.openhft.chronicle.bytes.*;
+import net.openhft.chronicle.core.io.IORuntimeException;
 import net.openhft.chronicle.core.io.InvalidMarshallableException;
 import net.openhft.chronicle.core.util.IgnoresEverything;
 import org.jetbrains.annotations.NotNull;
@@ -210,8 +211,35 @@ public class CSVWire extends TextWire {
         long pos = bytes.readPosition();
         if (pos > bytes.start() && bytes.peekUnsignedByte() == '\n' && bytes.readUnsignedByte(pos - 1) == '\r')
             bytes.readSkip(1);
-        skipMarkedComments();
+        do {
+            skipMarkedComments();
+        } while (skipBlankLine());
         return super.isNotEmptyAfterPadding();
+    }
+
+    /**
+     * Skips one blank line, but only from the start of a line. A line ending after a comma or a value ends that
+     * record, so it is not consumed here.
+     */
+    private boolean skipBlankLine() {
+        final long start = bytes.start();
+        final long limit = bytes.readLimit();
+        long pos = bytes.readPosition();
+        while (pos > start && indentation(bytes.readUnsignedByte(pos - 1)))
+            pos--;
+        if (pos > start && !lineEnding(bytes.readUnsignedByte(pos - 1)))
+            return false;
+        for (pos = bytes.readPosition(); pos < limit; pos++) {
+            int ch = bytes.readUnsignedByte(pos);
+            if (lineEnding(ch)) {
+                bytes.readPosition(pos + 1);
+                lineStart = pos + 1;
+                return true;
+            }
+            if (!indentation(ch))
+                return false;
+        }
+        return false;
     }
 
     /** Consumes leading whitespace and marked comment lines before a record. */
@@ -387,30 +415,14 @@ public class CSVWire extends TextWire {
 
             switch (ch) {
                 case '"': {
-                    bytes.readSkip(1);
-                    if (use8bit)
-                        bytes.parse8bit(a, getEscapingQuotes());
-                    else
-                        bytes.parseUtf8(a, getEscapingQuotes());
-                    unescape(a);
-                    int code = peekCode();
-                    if (code == '"')
-                        readCode();
+                    readQuotedText(a, getEscapingQuotes(), ch);
                     if (finishQuotedField())
                         return a;
                     break;
 
                 }
                 case '\'': {
-                    bytes.readSkip(1);
-                    if (use8bit)
-                        bytes.parse8bit(a, TextWire.getEscapingSingleQuotes());
-                    else
-                        bytes.parseUtf8(a, TextWire.getEscapingSingleQuotes());
-                    unescape(a);
-                    int code = peekCode();
-                    if (code == '\'')
-                        readCode();
+                    readQuotedText(a, getEscapingSingleQuotes(), ch);
                     if (finishQuotedField())
                         return a;
                     break;
@@ -436,24 +448,64 @@ public class CSVWire extends TextWire {
                 }
             }
 
-            int prev = peekBack();
-            // peekBack() returns -1 when nothing precedes the read position
-            if (prev >= 0 && prev != '#' && END_CHARS.get(prev))
-                bytes.readSkip(-1);
+            // Records any line ending just consumed. No other end character terminates a CSV field.
+            peekBack();
             return a;
         }
 
         /**
+         * Reads the text after an opening {@code quote}, leaving the cursor after the closing quote.
+         * A doubled quote is one literal quote, as in RFC 4180. Backslash escapes, which this wire
+         * writes, are also decoded.
+         */
+        private <T extends Appendable & CharSequence> void readQuotedText(
+                @NotNull T a, @NotNull StopCharTester endOfText, int quote) {
+            bytes.readSkip(1);
+            parseQuotedText(a, endOfText);
+            StringBuilder part = null;
+            while (bytes.readUnsignedByte(bytes.readPosition() - 1) == quote && peekCode() == quote) {
+                bytes.readSkip(1);
+                if (part == null)
+                    part = new StringBuilder();
+                parseQuotedText(part, endOfText);
+                try {
+                    a.append((char) quote);
+                    for (int i = 0; i < part.length(); i++)
+                        a.append(part.charAt(i));
+                } catch (IOException e) {
+                    throw new IORuntimeException(e);
+                }
+            }
+        }
+
+        private <T extends Appendable & CharSequence> void parseQuotedText(
+                @NotNull T a, @NotNull StopCharTester endOfText) {
+            if (bytes.readRemaining() == 0) {
+                AppendableUtil.setLength(a, 0);
+                return;
+            }
+            if (use8bit)
+                bytes.parse8bit(a, endOfText);
+            else
+                bytes.parseUtf8(a, endOfText);
+            unescape(a);
+        }
+
+        /**
          * Calculates the remaining characters for the current record by scanning
-         * until the next line ending.
+         * until the next line ending outside a double-quoted field.
          */
         @Override
         protected long readLengthMarshallable() {
             long start = bytes.readPosition();
             try {
                 consumePadding();
+                boolean startOfField = true;
                 for (; ; ) {
                     int code = readCode();
+                    if (startOfField && code == '"')
+                        skipQuotedText();
+                    startOfField = code == ',' || (startOfField && code == ' ');
                     switch (code) {
                         case '\r':
                         case '\n':
@@ -469,6 +521,26 @@ public class CSVWire extends TextWire {
                 }
             } finally {
                 bytes.readPosition(start);
+            }
+        }
+
+        /**
+         * Moves past the closing double quote of a field, or does not move if the quote is never closed.
+         */
+        private void skipQuotedText() {
+            final long limit = bytes.readLimit();
+            for (long pos = bytes.readPosition(); pos < limit; pos++) {
+                int ch = bytes.readUnsignedByte(pos);
+                if (ch == '\\') {
+                    pos++;
+                } else if (ch == '"') {
+                    if (pos + 1 < limit && bytes.readUnsignedByte(pos + 1) == '"') {
+                        pos++;
+                    } else {
+                        bytes.readPosition(pos + 1);
+                        return;
+                    }
+                }
             }
         }
 

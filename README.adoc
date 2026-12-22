@@ -172,6 +172,10 @@ For example, write the header as `"# desk",qty` and the data row as `"# Tokyo",7
 All record iterators now return the row `#Tokyo,7`. Older versions skipped it through `hasNext()` or explicit padding.
 A listener registered after construction receives subsequent comment bodies as they are consumed. Header parsing happens during construction.
 
+Inside a quoted CSV field, a doubled quote is read as one literal quote, as in RFC 4180, and line breaks belong to the field.
+Backslash escapes in quoted fields are also decoded because CSVWire writes them, so a literal backslash in a quoted field must be written as `\\`.
+Blank lines between records are skipped.
+
 == Using Wire
 
 === link:https://github.com/OpenHFT/Chronicle-Wire/blob/HEAD/demo/src/main/java/run/chronicle/wire/demo/Example1.java[Simple use case]
