@@ -89,6 +89,20 @@ What is the difference between `BINARY` and `BINARY_LIGHT`? ::
 Can I read data written in one `WireType` with another? ::
 Sometimes, yes. For example, binary data written with `BINARY_LIGHT` can often be "dumped" or inspected using `YAML_ONLY` because `BINARY_LIGHT` can be self-describing. `READ_ANY` wire type attempts to auto-detect the format. However, you cannot reliably read `FIELDLESS_BINARY` as YAML, for instance.
 
+How are numbers with a leading zero, such as `010`, read? ::
+It depends on the wire and on the target type, so avoid leading zeros in numeric fields, or quote the value if it is really text (an id or a code). This table and the notes below describe current behaviour, not a commitment to preserve these quirks.
++
+[cols="1,1,1,1,1",options="header"]
+|===
+| Text | TEXT / JSON `long` field | TEXT / JSON `Object` field | YAML `long` field | YAML `Object` field
+| `010` | 10 | 8 (Long) | 8 | 8 (Long)
+| `0755` | 755 | 493 (Long) | 493 | 493 (Long)
+| `08`, `019` | 8, 19 | 8.0, 19.0 (Double) | 0, with a warning that the field took its default | 8.0, 19.0 (Double)
+| `007` | 7 | 7 (Long) | 7 | 7 (Long)
+|===
++
+In `YAML_ONLY`, both fields read an unsigned `010` or `0o17` as octal (`8` and `15`). For `-010`, `+010` and `0_17`, the `long` field reads `-10`, `10` and `17`, whereas the `Object` field infers the `Long` values `-8`, `8` and `15`; underscore-grouped octal forms such as `01_7`, `0o1_7`, `0o_17` and `0o17_` throw `NumberFormatException` on typed YAML `long` reads (so a marshallable field takes its default). For digit-only leading zeros (without an explicit `0o` prefix), `TEXT` and `JSON` typed reads are decimal, while untyped `Object` inference uses `Long.decode`, which treats a leading `0` as octal. Explicit `0o`-prefixed values are not read as decimal there: in `TEXT`, a typed `long` read of `0o...` currently returns `0` and leaves the following field zeroed; in `JSON`, typed reads throw `IllegalArgumentException`. JSON forbids leading zeros, though `JSONWire` accepts digit-only forms.
+
 How does `YAML_RETAIN_TYPE` or `JSON_RETAIN_TYPE` work? ::
 These wire types include explicit type information (e.g., `!com.example.MyClass {}` in YAML) in the output. This allows for deserialisation of polymorphic types or when the concrete class is not known by the reader beforehand.
 
