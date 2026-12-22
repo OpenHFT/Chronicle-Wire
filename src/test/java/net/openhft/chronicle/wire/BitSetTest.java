@@ -99,6 +99,50 @@ public class BitSetTest extends WireTestCommon {
         }
     }
 
+    @Test
+    public void reusedBinaryBitSetMatchesFreshRead() {
+        assertReusedBitSet(WireType.BINARY);
+    }
+
+    @Test
+    public void reusedTextBitSetMatchesFreshRead() {
+        assertReusedBitSet(WireType.TEXT);
+    }
+
+    private void assertReusedBitSet(WireType type) {
+        Bytes<?> bytes = Bytes.allocateElasticOnHeap();
+        try {
+            Wire wire = type.apply(bytes);
+            BitSet growing = new BitSet(256);
+            BitSet empty = new BitSet(256);
+            growing.set(130);
+            growing.clear(130);
+            growing.set(3);
+            BitSet high = new BitSet();
+            high.set(192);
+            BitSet using = new BitSet();
+            using.set(511);
+            for (BitSet expected : new BitSet[]{high, empty, growing, empty}) {
+                wire.write("set").object(expected);
+                wire.write("next").int32(37);
+                long start = bytes.readPosition();
+                BitSet fresh = wire.read("set").object(BitSet.class);
+                long end = bytes.readPosition();
+                bytes.readPosition(start);
+                Assert.assertSame(using, wire.read("set").object(using, BitSet.class));
+                Assert.assertEquals(end, bytes.readPosition());
+                Assert.assertEquals(37, wire.read("next").int32());
+                Assert.assertEquals(expected, fresh);
+                Assert.assertEquals(fresh.isEmpty(), using.isEmpty());
+                Assert.assertEquals(fresh.length(), using.length());
+                Assert.assertEquals(fresh, using);
+                Assert.assertEquals(fresh.nextSetBit(0), using.nextSetBit(0));
+            }
+        } finally {
+            bytes.releaseLast();
+        }
+    }
+
     // Test reading a BitSet into an existing BitSet instance using 'using' from a wire
     @Test
     public void testBitSetUsing() {
