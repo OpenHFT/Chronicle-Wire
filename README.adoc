@@ -795,6 +795,24 @@ class Data implements Marshallable {
 
 === JSONWire
 
+==== Byte values
+
+By default a `byte[]`, or a `Bytes` or `BytesStore` holding binary data, is written as an untagged Base64 string such as `"AQID/w=="`.
+A reader cannot tell this from ordinary text, so it returns the characters of the string, even when the target is a `byte[]`.
+The application must decode them.
+
+With `useTypes(true)` or `tagBinary(true)` the value is written as `{"@!binary":"AQID/w=="}` and reads back as the original bytes.
+A reader without `useTypes(true)` returns this wrapper as a map when the target type is `Object`.
+
+Arguments of a generated method writer are an exception.
+Whatever the settings, an argument declared as `Bytes` or `BytesStore` is written with `text()`, as a plain string with one character for each byte.
+A method reader for the same interface recovers the original bytes from it, and also accepts the wrapper.
+A `Bytes` passed to an argument declared as another `CharSequence` type is also written as plain text.
+Arguments declared as `byte[]` or `Object`, and the byte fields of a DTO argument, follow the rules above.
+
+Set `tagBinary(true)`, or the system property `wire.json.tagBinary`, only when every reader understands the wrapper.
+Wire 2026.12 and earlier can return its text as the value.
+
 ==== Handling of special floating point values such as Double.NaN
 
 JSONWire will serialize and deserialize special floating point values such as `Double.NaN` to and from valid JSON string literals in accordance with the following table:

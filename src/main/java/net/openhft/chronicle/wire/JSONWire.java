@@ -9,6 +9,7 @@ import net.openhft.chronicle.core.io.ClosedIllegalStateException;
 import net.openhft.chronicle.core.io.IORuntimeException;
 import net.openhft.chronicle.core.io.InvalidMarshallableException;
 import net.openhft.chronicle.core.pool.ClassLookup;
+import net.openhft.chronicle.core.scoped.ScopedResource;
 import net.openhft.chronicle.core.threads.ThreadLocalHelper;
 import net.openhft.chronicle.core.util.ClassNotFoundRuntimeException;
 import net.openhft.chronicle.core.util.UnresolvedType;
@@ -68,6 +69,30 @@ public class JSONWire extends TextWire {
     private JSONValueOutFromStart valueOutFromStart;
     // Flag to indicate JSONL mode is active
     private boolean jsonlMode;
+
+    private boolean tagBinary = Jvm.getBoolean("wire.json.tagBinary");
+
+    /**
+     * Controls the explicit JSON wrapper for byte values on this wire.
+     * When enabled, every non-null {@code Bytes}, {@code BytesStore} and {@code byte[]} value
+     * written with {@code bytes(value)} or {@code object(value)}, or as a DTO field, is emitted
+     * with the {@code @!binary} wrapper. This includes ASCII {@code BytesStore} values.
+     * <p>
+     * Values written with {@code text()} remain plain JSON strings. Generated method writers use
+     * {@code text()} for arguments declared as {@code Bytes}, {@code BytesStore} or another
+     * {@code CharSequence} type, so those arguments are not wrapped.
+     * <p>
+     * The initial setting comes from {@code wire.json.tagBinary} and defaults to {@code false}
+     * for backwards compatibility. Enable it only when all readers of the resulting records
+     * understand the {@code @!binary} wrapper.
+     *
+     * @param enabled whether to emit byte values with the explicit {@code @!binary} wrapper
+     * @return this wire
+     */
+    public JSONWire tagBinary(boolean enabled) {
+        tagBinary = enabled;
+        return this;
+    }
 
     /**
      * Default constructor, initializes with elastic bytes allocated on heap.
@@ -1268,10 +1293,28 @@ public class JSONWire extends TextWire {
 
         @NotNull
         @Override
+        public JSONWire bytes(@Nullable BytesStore<?, ?> value) {
+            if (tagBinary && value != null)
+                return bytes("!binary", value.toByteArray());
+            return (JSONWire) super.bytes(value);
+        }
+
+        @NotNull
+        @Override
+        public JSONWire bytes(@NotNull String type, @Nullable byte[] value) {
+            if (value == null)
+                return (JSONWire) nu11();
+            if (tagBinary && !useTypes && "!binary".equals(type))
+                return (JSONWire) marshallable(w -> w.write("@!binary").text(Base64.getEncoder().encodeToString(value)));
+            return (JSONWire) super.bytes(type, value);
+        }
+
+        @NotNull
+        @Override
         public JSONWire bytes(@NotNull String type, @Nullable BytesStore<?, ?> value) {
             if (value == null)
                 return (JSONWire) super.bytes(type, value);
-            return (JSONWire) bytes(type, value.toByteArray());
+            return bytes(type, value.toByteArray());
         }
 
         @SuppressWarnings("unchecked")
@@ -1413,23 +1456,27 @@ public class JSONWire extends TextWire {
                 consumePadding();
                 if (peekCode() != '"')
                     return null;
-                final StringBuilder text = new StringBuilder();
-                textTo(text);
-                if (!"@!binary".contentEquals(text))
-                    return null;
-                consumePadding();
-                if (readCode() != ':')
-                    return null;
-                consumePadding();
-                if (peekCode() != '"')
-                    return null;
-                textTo(text);
-                consumePadding();
-                if (readCode() != '}')
-                    return null;
+                final String encoded;
+                try (ScopedResource<StringBuilder> resource = Wires.acquireStringBuilderScoped()) {
+                    final StringBuilder text = resource.get();
+                    textTo(text);
+                    if (!"@!binary".contentEquals(text))
+                        return null;
+                    consumePadding();
+                    if (readCode() != ':')
+                        return null;
+                    consumePadding();
+                    if (peekCode() != '"')
+                        return null;
+                    textTo(text);
+                    consumePadding();
+                    if (readCode() != '}')
+                        return null;
+                    encoded = text.toString();
+                }
                 final byte[] decoded;
                 try {
-                    decoded = Base64.getDecoder().decode(text.toString());
+                    decoded = Base64.getDecoder().decode(encoded);
                 } catch (IllegalArgumentException e) {
                     throw new IORuntimeException("Invalid base64 in JSON @!binary value", e);
                 }
@@ -1446,6 +1493,9 @@ public class JSONWire extends TextWire {
 
         @Override
         public byte[] bytes(byte[] using) {
+            consumePadding();
+            if (peekCode() != '"' && peekCode() != '{' && isNull())
+                return null;
             final byte[] decoded = readBinaryWrapper();
             if (decoded == null)
                 return super.bytes(using);
@@ -1453,6 +1503,26 @@ public class JSONWire extends TextWire {
                 return decoded;
             System.arraycopy(decoded, 0, using, 0, decoded.length);
             return using;
+        }
+
+        @Override
+        @NotNull
+        public WireIn bytes(@NotNull BytesOut<?> toBytes) {
+            toBytes.clear();
+            consumePadding();
+            if (peekCode() != '"' && peekCode() != '{' && isNull())
+                return JSONWire.this;
+            return super.bytes(toBytes);
+        }
+
+        @Nullable
+        @Override
+        public Bytes<?> textTo(@NotNull Bytes<?> toBytes) {
+            toBytes.clear();
+            consumePadding();
+            if (peekCode() != '"' && isNull())
+                return null;
+            return super.textTo(toBytes);
         }
 
         @Override

@@ -1660,6 +1660,10 @@ public class WireMarshaller<T> {
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
+            if (read instanceof JSONWire.JSONValueIn && ((JSONWire.JSONValueIn) read).isNull()) {
+                unsafePutObject(o, offset, null);
+                return;
+            }
             @NotNull Bytes<?> bytes = unsafeGetObject(o, offset);
             if (bytes == null)
                 unsafePutObject(o, offset, bytes = Bytes.allocateElasticOnHeap(128));
