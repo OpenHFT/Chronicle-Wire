@@ -51,6 +51,11 @@ Useful for inspecting field order in text based wire formats.
 | Generated `MethodWriter` proxies will have their package name prefixed, aiding in debugging generated classes.
 | `Wires.PREPEND_PACKAGE`
 
+| `wire.raw.utf8Default`
+| `false`
+| Opts in to UTF-8 as the default text encoding for `RawWire()`, `RawWire(Bytes)`, and `WireType.RAW`. When `false` (default), written bytes do not change: `text()` writes 8-bit text and `object()` writes UTF-8. In UTF-8 mode a supplementary character takes four bytes, which the 2026.11 reader rejects; UTF-8 is planned to become the default in a future version. Accepts `true`/`t`/`yes`/`y`/`on`/`1` (or empty) and `false`/`f`/`no`/`n`/`off`/`0` (case-insensitive, trimmed); invalid values log a warning once per distinct value and fall back to `false`.
+| `RawWire.UTF8_DEFAULT_PROPERTY`
+
 | `wire.testAsYaml`
 | `false`
 | Forces certain tests to write data in YAML instead of binary formats, making messages human readable.
@@ -65,6 +70,11 @@ Useful for inspecting field order in text based wire formats.
 | `false`
 | Enables logging of YAML formatted messages for debugging or documentation purposes.
 | `YamlLogging.getYamlLogging()` (or similar)
+
+| `wire.json.literalSupplementaryUtf8`
+| `chronicle.ea` (`false`)
+| Controls whether `JSONWire` emits valid UTF-16 supplementary surrogate pairs as literal 4-byte RFC 8259 UTF-8 (`true`) or ASCII `\uXXXX\uXXXX` surrogate escapes (`false`). Defaults to `false` so rolling upgrades remain readable by legacy `JSONWire` 2026.11 readers while avoiding 6-byte CESU-8. `JSONWire` readers always accept literal 4-byte UTF-8, surrogate escapes, and legacy CESU-8 regardless of this property.
+| `JSONWire.literalSupplementaryUtf8(boolean)` overrides the property for one writer.
 
 |===
 
