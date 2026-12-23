@@ -151,9 +151,14 @@ public class YamlWire extends YamlWireOut<YamlWire> {
      * This method adheres to the YAML 1.2 specification for escaped characters
      * (see <a href="https://yaml.org/spec/1.2.2/#escaped-characters">YAML Spec 1.2.2</a>).
      *
+     * A <code>&#92;U</code> escape takes eight hexadecimal digits, and a code point above U+FFFF is decoded as a surrogate pair.
+     *
      * @param targetBuffer The appendable containing characters to be unescaped.
      * @param blockQuoteChar The block quote character that determines the escaping scheme (' or ").
      * @param <ACS> An appendable that also implements CharSequence interface.
+     *
+     * @throws IORuntimeException if a <code>&#92;x</code>, <code>&#92;u</code> or <code>&#92;U</code> escape is not followed by two, four or
+     *                            eight hexadecimal digits, or a <code>&#92;U</code> escape is above U+10FFFF
      */
     private static <ACS extends Appendable & CharSequence> void unescape(@NotNull ACS targetBuffer, char blockQuoteChar) {
         int end = 0;
@@ -212,19 +217,27 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                         ch = 0x2029;
                         break;
                     case 'x':
-                        ch = (char)
-                                (Character.getNumericValue(targetBuffer.charAt(++i)) * 16 +
-                                        Character.getNumericValue(targetBuffer.charAt(++i)));
+                        ch = TextWire.hexEscape(targetBuffer, i + 1, 2);
+                        i += 2;
                         break;
 
                     // For Unicode escapes
                     case 'u':
-                        ch = (char)
-                                (Character.getNumericValue(targetBuffer.charAt(++i)) * 4096 +
-                                        Character.getNumericValue(targetBuffer.charAt(++i)) * 256 +
-                                        Character.getNumericValue(targetBuffer.charAt(++i)) * 16 +
-                                        Character.getNumericValue(targetBuffer.charAt(++i)));
+                        ch = TextWire.hexEscape(targetBuffer, i + 1, 4);
+                        i += 4;
                         break;
+                    case 'U': {
+                        int cp = TextWire.codePointEscape(targetBuffer, i + 1);
+                        i += 8;
+                        if (Character.isSupplementaryCodePoint(cp)) {
+                            // ten characters of escape become at most two, so the output never overtakes the input
+                            AppendableUtil.setCharAt(targetBuffer, end++, Character.highSurrogate(cp));
+                            ch = Character.lowSurrogate(cp);
+                        } else {
+                            ch = (char) cp;
+                        }
+                        break;
+                    }
                     default:
                         ch = ch3;
                 }
@@ -1441,13 +1454,12 @@ public class YamlWire extends YamlWireOut<YamlWire> {
          */
         protected void consumeAny(int minIndent) {
             consumePadding();
+            while (yt.current() == YamlToken.TAG || yt.current() == YamlToken.SEQUENCE_ENTRY) {
+                yt.next(minIndent);
+                consumePadding();
+            }
             int indent2 = Math.max(yt.topContext().indent, minIndent);
             switch (yt.current()) {
-                case SEQUENCE_ENTRY:
-                case TAG:
-                    yt.next(minIndent);
-                    consumeAny(minIndent);
-                    break;
                 case MAPPING_START:
                     consumeMap(indent2);
                     break;

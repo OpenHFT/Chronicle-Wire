@@ -28,6 +28,7 @@ import java.nio.channels.SocketChannel;
 import java.security.InvalidAlgorithmParameterException;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -49,6 +50,39 @@ import static org.junit.Assume.assumeFalse;
 
 @SuppressWarnings({"rawtypes", "unchecked", "try", "serial", "deprecation"})
 public class TextWireTest extends WireTestCommon {
+
+    @Test
+    public void eventNameStopsAtSpaceAfterStrictValueWasAcquired() throws Exception {
+        assertEquals("key", parseOnFreshThread(true));
+    }
+
+    @Test
+    public void strictValueKeepsSpaceAfterEventNameWasAcquired() throws Exception {
+        assertEquals("key value", parseOnFreshThread(false));
+    }
+
+    private static String parseOnFreshThread(boolean acquireStrictFirst) throws Exception {
+        FutureTask<String> task = new FutureTask<>(() -> {
+            Bytes<?> bytes = Bytes.allocateElasticOnHeap();
+            try {
+                TextWire text = new TextWire(bytes);
+                // Keep both testers reachable while exercising their thread-local caches.
+                StopCharsTester first = acquireStrictFirst ? text.getStrictEscapingEndOfText() : text.getEscapingEndEventName();
+                StopCharsTester next = acquireStrictFirst ? text.getEscapingEndEventName() : text.getStrictEscapingEndOfText();
+                bytes.append("key value");
+                StringBuilder parsed = new StringBuilder();
+                bytes.parseUtf8(parsed, next);
+                assertEquals(!acquireStrictFirst, first.isStopChar(' ', 'v'));
+                return parsed.toString();
+            } finally {
+                bytes.releaseLast();
+            }
+        });
+        Thread worker = new Thread(task, "text-wire-delimiters");
+        worker.setDaemon(true);
+        worker.start();
+        return task.get(10, TimeUnit.SECONDS);
+    }
 
     // Create a new TextWire instance with an elastic heap allocated buffer
     private static Wire wire = WireType.TEXT.apply(Bytes.allocateElasticOnHeap());
