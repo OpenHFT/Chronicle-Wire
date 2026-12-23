@@ -1957,13 +1957,17 @@ public class BinaryWire extends AbstractWire implements Wire {
 
                     // Handle padding.
                     case PADDING:
-                        return readText(bytes.readUnsignedByte(), sb);
                     case PADDING32:
-                        // 4-byte padding length + 1-byte trailing value code
-                        if (bytes.readRemaining() < 5)
-                            throw new DecoratedBufferUnderflowException("Requires at least five bytes, readRemaining: " + bytes.readRemaining());
-                        bytes.readSkip(bytes.readUnsignedInt());
-                        return readText(bytes.readUnsignedByte(), sb);
+                        do {
+                            if (code == PADDING32) {
+                                // Four-byte padding length followed by a value code.
+                                if (bytes.readRemaining() < 5)
+                                    throw new DecoratedBufferUnderflowException("Requires at least five bytes, readRemaining: " + bytes.readRemaining());
+                                bytes.readSkip(bytes.readUnsignedInt());
+                            }
+                            code = bytes.readUnsignedByte();
+                        } while (code == PADDING || code == PADDING32);
+                        return readText(code, sb);
                     default:
                         break;
                 }
@@ -2041,15 +2045,19 @@ public class BinaryWire extends AbstractWire implements Wire {
     }
 
     /**
-     * Reads a code from the byte storage without checks.
+     * Reads a code from the byte storage.
      * <p>
      * This method retrieves a code that indicates the format or type of the next data
      * to be read from the bytes storage.
      *
      * @return The code retrieved from the byte storage.
+     * @throws BufferUnderflowException if there is no byte left before the read limit, for example when a
+     *                                  message is truncated after a field name. The byte beyond the limit is not read.
      */
     int readCode() {
-        // Use unchecked method to read the next unsigned byte as code.
+        if (bytes.readRemaining() <= 0)
+            throw new DecoratedBufferUnderflowException("No value code to read, readPosition: " + bytes.readPosition() +
+                    ", readLimit: " + bytes.readLimit());
         return bytes.uncheckedReadUnsignedByte();
     }
 
@@ -3463,9 +3471,14 @@ public class BinaryWire extends AbstractWire implements Wire {
         @Override
         public WireIn bytes(@NotNull BytesOut<?> toBytes, boolean clearBytes) {
             long length = readLength();
+            long remaining = bytes.readRemaining();
             int code = readCode();
             if (clearBytes)
                 toBytes.clear();
+            // Never raise the readLimit past the real one: a truncated value must not borrow the following bytes.
+            if (length > remaining)
+                throw new DecoratedBufferUnderflowException("Length " + length + " exceeds the " + remaining +
+                        " bytes remaining before readLimit: " + bytes.readLimit());
             if (code == NULL) {
                 return BinaryWire.this;
             }
@@ -4162,30 +4175,34 @@ public class BinaryWire extends AbstractWire implements Wire {
         @NotNull
         @Override
         public <T> WireIn int64(@Nullable LongValue value, T t, @NotNull BiConsumer<T, LongValue> setter) {
-            // if the value is null, then we will create a LongDirectReference to write the data
-            // into and then call setter.accept(), this will then update the value
-            if (!(value instanceof BinaryLongReference)) {
-                value = new BinaryLongReference();
-                setter.accept(t, value);
+            if (value instanceof BinaryLongReference)
+                return int64(value);
+
+            final BinaryLongReference created = new BinaryLongReference();
+            try {
+                int64(created);
+            } catch (RuntimeException | Error e) {
+                created.close();
+                throw e;
             }
-            return int64(value);
+            setter.accept(t, created);
+            return BinaryWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn int32(@Nullable IntValue value, T t, @NotNull BiConsumer<T, IntValue> setter) {
-            consumePadding();
-            int code = readCode();
-            if (code != INT32)
-                cantRead(code);
-            if (!(value instanceof Byteable) || ((Byteable) value).maxSize() != 4) {
-                value = new BinaryIntReference();
-                setter.accept(t, value);
+            if (value instanceof Byteable && ((Byteable) value).maxSize() == Integer.BYTES)
+                return int32(value);
+
+            final BinaryIntReference created = new BinaryIntReference();
+            try {
+                int32(created);
+            } catch (RuntimeException | Error e) {
+                created.close();
+                throw e;
             }
-            @NotNull Byteable b = (Byteable) value;
-            long length = b.maxSize();
-            b.bytesStore(bytes, bytes.readPosition(), length);
-            bytes.readSkip(length);
+            setter.accept(t, created);
             return BinaryWire.this;
         }
 
@@ -4537,32 +4554,34 @@ public class BinaryWire extends AbstractWire implements Wire {
             if (this.isNull())
                 return false;
             pushState();
-
-            // Get the length of the data to be read
-            long length = readLength();
-            if (length >= 0) {
-                long limit = bytes.readLimit();
-                long limit2 = bytes.readPosition() + length;
-                bytes.readLimit(limit2);
-                try {
-                    // Read the object based on its type
-                    if (useSelfDescribingMessage(object)) {
-                        if (overwrite)
-                            object.readMarshallable(BinaryWire.this);
-                        else
-                            Wires.readMarshallable(object, BinaryWire.this, false);
-                    } else {
-                        ((ReadBytesMarshallable) object).readMarshallable(BinaryWire.this.bytes);
+            try {
+                // Get the length of the data to be read
+                long length = readLength();
+                if (length >= 0) {
+                    long limit = bytes.readLimit();
+                    long limit2 = bytes.readPosition() + length;
+                    bytes.readLimit(limit2);
+                    try {
+                        // Read the object based on its type
+                        if (useSelfDescribingMessage(object)) {
+                            if (overwrite)
+                                object.readMarshallable(BinaryWire.this);
+                            else
+                                Wires.readMarshallable(object, BinaryWire.this, false);
+                        } else {
+                            ((ReadBytesMarshallable) object).readMarshallable(BinaryWire.this.bytes);
+                        }
+                    } finally {
+                        bytes.readLimit(limit);
+                        bytes.readPosition(limit2);
                     }
-                } finally {
-                    bytes.readLimit(limit);
-                    bytes.readPosition(limit2);
-                    popState();
+                } else {
+                    throw new IORuntimeException("Length unknown");
                 }
-            } else {
-                throw new IORuntimeException("Length unknown");
+                return true;
+            } finally {
+                popState();
             }
-            return true;
         }
 
         @Override
@@ -4582,24 +4601,27 @@ public class BinaryWire extends AbstractWire implements Wire {
             if (this.isNull())
                 return null;
             pushState();
-            consumePadding();
-            long length = readLength();
-            if (length >= 0) {
-                long limit = bytes.readLimit();
-                long limit2 = bytes.readPosition() + length;
-                bytes.readLimit(limit2);
-                try {
-                    strategy.readUsing(null, Jvm.uncheckedCast(object), this, BracketType.MAP);
+            try {
+                consumePadding();
+                long length = readLength();
+                if (length >= 0) {
+                    long limit = bytes.readLimit();
+                    long limit2 = bytes.readPosition() + length;
+                    bytes.readLimit(limit2);
+                    try {
+                        strategy.readUsing(null, Jvm.uncheckedCast(object), this, BracketType.MAP);
 
-                } finally {
-                    bytes.readLimit(limit);
-                    bytes.readPosition(limit2);
-                    popState();
+                    } finally {
+                        bytes.readLimit(limit);
+                        bytes.readPosition(limit2);
+                    }
+                } else {
+                    throw new IORuntimeException("Length unknown " + length);
                 }
-            } else {
-                throw new IORuntimeException("Length unknown " + length);
+                return object;
+            } finally {
+                popState();
             }
-            return object;
         }
 
         /**
@@ -5017,6 +5039,10 @@ public class BinaryWire extends AbstractWire implements Wire {
         void consumeNext() throws InvalidMarshallableException {
             // Peek at the next byte to determine the code.
             int code = peekCode();
+
+            // Nothing left before the read limit, e.g. a field name without a value: there is nothing to skip.
+            if (code < 0)
+                return;
 
             // If the highest bit of the code isn't set, skip the current byte.
             if ((code & 0x80) == 0) {

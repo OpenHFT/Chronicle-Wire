@@ -7,7 +7,6 @@ import net.openhft.chronicle.bytes.Bytes;
 import net.openhft.chronicle.core.Jvm;
 import org.jetbrains.annotations.NotNull;
 import org.junit.Assert;
-import org.junit.Ignore;
 import org.junit.Test;
 
 import java.nio.ByteBuffer;
@@ -73,9 +72,8 @@ public class ReadAnyWireTest extends WireTestCommon {
         bytes.releaseLast();
     }
 
-    // Test the FIELDLESS_BINARY wire format, but it's currently ignored due to some issues that need to be resolved
+    // Test the FIELDLESS_BINARY wire format
     @Test
-    @Ignore("TODO FIX")
     public void testCreateReadAnyFirstFIELDLESS_BINARYWire() {
         assumeFalse(Jvm.maxDirectMemory() == 0);
 

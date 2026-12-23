@@ -178,6 +178,18 @@ public class BasicDeserialisationDemo {
 *Discussion:*
 `getValueIn().object(MyData.class)` is the key call for deserialisation. Chronicle Wire reads the data and populates a new instance of `MyData`. For text formats like YAML, the `!MyData` type hint helps in identifying the target class, though providing the class explicitly in `object()` is robust. For binary formats, if type information isn't inherently part of the stream for the specific `WireType` chosen, providing the target class is essential. `SelfDescribingMarshallable` with `BINARY_LIGHT` typically includes type information or field names/numbers allowing for successful deserialisation.
 
+=== Reading small integers in an Externalizable record
+
+`ObjectOutput.write` and `writeByte` store the low eight bits of their argument.
+`writeShort` and `writeChar` store the low sixteen bits.
+For example, a stored byte with bits `0xc8` reads as 200 with `readUnsignedByte()` and as -56 with `readByte()`.
+RAW uses one byte for the byte field and two for the short or char field.
+Keep the field widths in the same order in the writer and reader.
+
+On self-describing wires the stored number may be signed or unsigned.
+The adapter accepts -128 through 255 for a byte and -32768 through 65535 for a short or char.
+A numeric value outside both representations raises `IllegalStateException`.
+
 [[working_with_annotations]]
 == Working with Annotations
 

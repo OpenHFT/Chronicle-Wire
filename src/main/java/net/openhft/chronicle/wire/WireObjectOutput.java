@@ -43,7 +43,7 @@ class WireObjectOutput implements ObjectOutput {
      */
     @Override
     public void write(int b) {
-        wire.getValueOut().uint8(b);
+        wire.getValueOut().uint8(b & 0xff);
     }
 
     /**
@@ -90,7 +90,7 @@ class WireObjectOutput implements ObjectOutput {
      */
     @Override
     public void writeByte(int v) {
-        wire.getValueOut().int8(v);
+        wire.getValueOut().int8((byte) v);
     }
 
     /**
@@ -98,7 +98,7 @@ class WireObjectOutput implements ObjectOutput {
      */
     @Override
     public void writeShort(int v) {
-        wire.getValueOut().int16(v);
+        wire.getValueOut().int16((short) v);
     }
 
     /**
@@ -106,15 +106,15 @@ class WireObjectOutput implements ObjectOutput {
      */
     @Override
     public void writeChar(int v) {
-        wire.getValueOut().uint16(v);
+        wire.getValueOut().uint16((char) v);
     }
 
     /**
-     * Writes a 32‑bit integer via {@link ValueOut#uint16(long)}.
+     * Writes a signed 32-bit integer via {@link ValueOut#int32(int)}.
      */
     @Override
     public void writeInt(int v) {
-        wire.getValueOut().uint16(v);
+        wire.getValueOut().int32(v);
     }
 
     /**

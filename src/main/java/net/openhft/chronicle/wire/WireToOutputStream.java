@@ -62,13 +62,20 @@ public class WireToOutputStream {
      * stream.
      * <p>
      * A four byte length is written first, followed by the serialised bytes.
+     * Flush the destination separately when buffered output must be delivered immediately.
      * The content remains in the buffer until {@link #getWire()} is called.
      *
      * @throws IOException if an I/O error occurs while writing.
      */
     public void flush() throws IOException {
         int length = Math.toIntExact(bytes.readRemaining());
+        ByteBuffer backing = bytes.underlyingObject();
+        int offset = Math.toIntExact(bytes.readPosition() + backing.arrayOffset());
+        byte[] array = backing.array();
+        // Validate before the length prefix commits the destination to this frame.
+        if (offset < 0 || offset > array.length - length)
+            throw new IndexOutOfBoundsException("Frame exceeds the backing array");
         dos.writeInt(length);
-        dos.write(bytes.underlyingObject().array(), 0, length);
+        dos.write(array, offset, length);
     }
 }
