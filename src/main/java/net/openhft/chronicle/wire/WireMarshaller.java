@@ -1309,6 +1309,8 @@ public class WireMarshaller<T> {
                     setValue(o, read, overwrite);
                 } catch (UnexpectedFieldHandlingException | ClassCastException | ClassNotFoundRuntimeException e) {
                     Jvm.rethrow(e);
+                } catch (AbstractWire.ContainerDepthExceededException e) {
+                    throw e;
                 } catch (Exception e) {
                     read.wireIn().bytes().readPosition(pos);
                     try (ScopedResource<StringBuilder> stlSb = Wires.acquireStringBuilderScoped()) {
@@ -1491,6 +1493,8 @@ public class WireMarshaller<T> {
                 Object object = null;
                 try {
                     object = read.object(using, type, false);
+                } catch (AbstractWire.ContainerDepthExceededException e) {
+                    throw e;
                 } catch (Exception e) {
                     // "Unhandled" Abstract classes that are not types should be null (Enums are abstract classes in Java but should not be null here)
                     if (using == null &&
@@ -1509,7 +1513,8 @@ public class WireMarshaller<T> {
                     ((SingleThreadedChecked) object).singleThreadedCheckReset();
                 field.set(o, object);
 
-            } catch (UnexpectedFieldHandlingException | ClassCastException | ClassNotFoundRuntimeException e) {
+            } catch (UnexpectedFieldHandlingException | ClassCastException | ClassNotFoundRuntimeException
+                    | AbstractWire.ContainerDepthExceededException e) {
                 Jvm.rethrow(e);
             } catch (Exception e) {
                 read.wireIn().bytes().readPosition(pos);

@@ -47,6 +47,18 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
         return wireAcquisition.classLookup();
     }
 
+    /**
+     * Sets the limit for this reader and for the wire it selects, whether or not the format
+     * has been detected yet.
+     */
+    @NotNull
+    @Override
+    public ReadAnyWire maxDepth(int maxDepth) {
+        super.maxDepth(maxDepth);
+        ((ReadAnyWireAcquisition) wireAcquisition).maxDepth(maxDepth);
+        return this;
+    }
+
     @Override
     public void clear() {
         bytes.clear();
@@ -107,6 +119,8 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
         @Nullable
         Wire wire = null;
         private ClassLookup classLookup = ClassAliasPool.CLASS_ALIASES;
+        // zero until set, so that the selected wire keeps its own default
+        private int maxDepth;
 
         /**
          * Constructs a new instance of {@code ReadAnyWireAcquisition} with the provided bytes.
@@ -127,6 +141,12 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
         @Override
         public ClassLookup classLookup() {
             return classLookup;
+        }
+
+        void maxDepth(int maxDepth) {
+            this.maxDepth = maxDepth;
+            if (wire != null)
+                wire.maxDepth(maxDepth);
         }
 
         @NotNull
@@ -194,6 +214,8 @@ public class ReadAnyWire extends AbstractAnyWire implements Wire {
         private Wire newWire(WireType type) {
             Wire selected = type.apply(bytes);
             selected.classLookup(classLookup);
+            if (maxDepth > 0)
+                selected.maxDepth(maxDepth);
             return selected;
         }
 
