@@ -600,6 +600,8 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                 YamlWire yw = this;
                 wireValueOut.sequence(w -> {
                     while (yt.current() != YamlToken.SEQUENCE_END) {
+                        if (yw.endOfDocument())
+                            throw new IORuntimeException("Unclosed YAML sequence");
                         yw.copyOne(w.wireOut(), true);
                         yw.yt.next();
                     }
