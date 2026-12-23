@@ -1250,6 +1250,19 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             return Wires.object0(this, using, clazz, bestEffort);
         }
 
+        /** Accept the single-element shorthand only for elements that can represent a mapping. */
+        boolean readListMapping(Collection target, Class<?> elementType) {
+            consumePadding();
+            if (yt.current() != YamlToken.MAPPING_START)
+                return false;
+            if (elementType != Object.class && Wires.CLASS_STRATEGY.get(elementType).bracketType() != BracketType.MAP)
+                throw new UnsupportedOperationException("Cannot read a YAML mapping into List<" + elementType.getTypeName() + ">");
+            Object element = object(elementType);
+            target.clear();
+            target.add(element);
+            return true;
+        }
+
         @Override
         public BracketType getBracketType() {
             switch (yt.current()) {
@@ -1391,6 +1404,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                     } finally {
                         bytes.releaseLast();
                     }
+                    yt.next();
 
                 } else if (StringUtils.isEqual(targetBuffer, NULL_TAG)) {
                     bytesConsumer.readMarshallable(null);
@@ -1454,9 +1468,12 @@ public class YamlWire extends YamlWireOut<YamlWire> {
          */
         protected void consumeAny(int minIndent) {
             consumePadding();
-            while (yt.current() == YamlToken.TAG || yt.current() == YamlToken.SEQUENCE_ENTRY) {
+            while (yt.current() == YamlToken.TAG || yt.current() == YamlToken.ANCHOR
+                    || yt.current() == YamlToken.SEQUENCE_ENTRY) {
                 yt.next(minIndent);
                 consumePadding();
+                if (yt.current() == YamlToken.MAPPING_KEY)
+                    return;
             }
             int indent2 = Math.max(yt.topContext().indent, minIndent);
             switch (yt.current()) {
@@ -1474,6 +1491,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                     break;
                 case SEQUENCE_END:
                 case TEXT:
+                case LITERAL:
                 case ALIAS:
                     yt.next(minIndent);
                     break;
@@ -1504,6 +1522,28 @@ public class YamlWire extends YamlWireOut<YamlWire> {
 
                     case SEQUENCE_END:
                         yt.next(minIndent);
+                        return;
+
+                    case COMMENT:
+                        yt.next(minIndent);
+                        break;
+
+                    case SEQUENCE_START:
+                    case MAPPING_START:
+                    case TAG:
+                    case ANCHOR:
+                    case TEXT:
+                    case LITERAL:
+                    case ALIAS:
+                        // an entry of a flow sequence after the first one
+                        consumeAny(minIndent);
+                        break;
+
+                    case NONE:
+                        // a block sequence ends when the indentation drops below minIndent
+                        yt.next(Integer.MIN_VALUE);
+                        if (yt.current() == YamlToken.SEQUENCE_END)
+                            yt.next(minIndent);
                         return;
 
                     default:
@@ -1551,40 +1591,35 @@ public class YamlWire extends YamlWireOut<YamlWire> {
         @NotNull
         @Override
         public <T> WireIn int8(@NotNull T t, @NotNull ObjByteConsumer<T> tb) {
-            consumePadding();
-            tb.accept(t, (byte) getALong());
+            tb.accept(t, (byte) readLongScalar(true));
             return YamlWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn uint8(@NotNull T t, @NotNull ObjShortConsumer<T> ti) {
-            consumePadding();
-            ti.accept(t, (short) getALong());
+            ti.accept(t, (short) readLongScalar(true));
             return YamlWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn int16(@NotNull T t, @NotNull ObjShortConsumer<T> ti) {
-            consumePadding();
-            ti.accept(t, (short) getALong());
+            ti.accept(t, (short) readLongScalar(true));
             return YamlWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn uint16(@NotNull T t, @NotNull ObjIntConsumer<T> ti) {
-            consumePadding();
-            ti.accept(t, (int) getALong());
+            ti.accept(t, (int) readLongScalar(true));
             return YamlWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn int32(@NotNull T t, @NotNull ObjIntConsumer<T> ti) {
-            consumePadding();
-            ti.accept(t, (int) getALong());
+            ti.accept(t, (int) readLongScalar(true));
             return YamlWire.this;
         }
 
@@ -1606,24 +1641,21 @@ public class YamlWire extends YamlWireOut<YamlWire> {
         @NotNull
         @Override
         public <T> WireIn uint32(@NotNull T t, @NotNull ObjLongConsumer<T> tl) {
-            consumePadding();
-            tl.accept(t, getALong());
+            tl.accept(t, readLongScalar(true));
             return YamlWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn int64(@NotNull T t, @NotNull ObjLongConsumer<T> tl) {
-            consumePadding();
-            tl.accept(t, getALong());
+            tl.accept(t, readLongScalar(true));
             return YamlWire.this;
         }
 
         @NotNull
         @Override
         public <T> WireIn float32(@NotNull T t, @NotNull ObjFloatConsumer<T> tf) {
-            consumePadding();
-            tf.accept(t, (float) getADouble());
+            tf.accept(t, (float) readDoubleScalar(true));
             return YamlWire.this;
         }
 
@@ -1646,8 +1678,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
         @NotNull
         @Override
         public <T> WireIn float64(@NotNull T t, @NotNull ObjDoubleConsumer<T> td) {
-            consumePadding();
-            td.accept(t, getADouble());
+            td.accept(t, readDoubleScalar(true));
             return YamlWire.this;
         }
 
@@ -2202,6 +2233,21 @@ public class YamlWire extends YamlWireOut<YamlWire> {
 
         @Override
         public long int64() {
+            return readLongScalar(false);
+        }
+
+        private Object numericAlias(boolean callback) {
+            String alias = yt.text();
+            Object value = anchorValues.get(alias);
+            if (value == null)
+                throw new IllegalStateException("Unknown alias " + alias + " with no corresponding anchor");
+            if (callback && (value instanceof Map || value instanceof Collection || value.getClass().isArray()))
+                throw new UnsupportedOperationException("Expected a numeric scalar at alias " + alias);
+            yt.next();
+            return value;
+        }
+
+        private long readLongScalar(boolean callback) {
             consumePadding();
             // Fix an issue in MethodReaderWithHistoryTest
             if (yt.current() == YamlToken.SEQUENCE_ENTRY)
@@ -2210,10 +2256,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             switch (yt.current()) {
                 case ALIAS:
                     // Retrieve the actual object that an alias refers to
-                    String alias = yt.text();
-                    Object o = anchorValues.get(alias);
-                    if (o == null)
-                        throw new IllegalStateException("Unknown alias " + alias + " with no corresponding anchor");
+                    Object o = numericAlias(callback);
                     if (o instanceof Number)
                         return ((Number) o).longValue();
                     //noinspection DataFlowIssue
@@ -2231,28 +2274,27 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                 default:
                     break;
             }
+            if (callback)
+                throw new UnsupportedOperationException("Expected a numeric scalar at " + yt);
             Jvm.warn().on(getClass(), "Unable to read " + valueIn.objectBestEffort() + " as a long.");
             return 0;
         }
 
         @Override
         public double float64() {
+            return readDoubleScalar(false);
+        }
+
+        private double readDoubleScalar(boolean callback) {
             consumePadding();
             // Fix an issue in MethodReaderWithHistoryTest
             if (yt.current() == YamlToken.SEQUENCE_ENTRY)
                 yt.next();
             valueIn.skipType();
-            if (yt.current() != YamlToken.TEXT) {
-                Jvm.warn().on(getClass(), "Unable to read " + valueIn.objectBestEffort() + " as a double.");
-                return 0;
-            }
             switch (yt.current()) {
                 case ALIAS:
                     // Retrieve the actual object that an alias refers to
-                    String alias = yt.text();
-                    Object o = anchorValues.get(alias);
-                    if (o == null)
-                        throw new IllegalStateException("Unknown alias " + alias + " with no corresponding anchor");
+                    Object o = numericAlias(callback);
                     if (o instanceof Number)
                         return ((Number) o).doubleValue();
                     //noinspection DataFlowIssue
@@ -2270,6 +2312,8 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                 default:
                     break;
             }
+            if (callback)
+                throw new UnsupportedOperationException("Expected a numeric scalar at " + yt);
             Jvm.warn().on(getClass(), "Unable to read " + valueIn.objectBestEffort() + " as a double.");
             return 0;
         }

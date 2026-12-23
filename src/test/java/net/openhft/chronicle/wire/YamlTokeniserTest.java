@@ -5,12 +5,15 @@ package net.openhft.chronicle.wire;
 
 import net.openhft.chronicle.bytes.Bytes;
 import net.openhft.chronicle.bytes.BytesUtil;
+import net.openhft.chronicle.core.Jvm;
+import net.openhft.chronicle.core.io.IORuntimeException;
 import org.junit.Ignore;
 import org.junit.Test;
 
 import java.io.IOException;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
 public class YamlTokeniserTest extends WireTestCommon {
 
@@ -227,6 +230,12 @@ public class YamlTokeniserTest extends WireTestCommon {
     // Test case for tokenizing YAML content with incomplete int mapping
     @Test
     public void intMappingIncomplete() {
+        String resource = "yaml/int-mapping-incomplete.yaml";
+        if (Jvm.getBoolean("wire.yaml.strictFlow")) {
+            IORuntimeException failure = assertThrows(IORuntimeException.class, () -> doTest(resource));
+            assertEquals("Unterminated '{' at end of input", failure.getMessage());
+            return;
+        }
         // The expected tokenized representation of the int-mapping-incomplete.yaml
         assertEquals("DIRECTIVES_END \n" +
                         "MAPPING_START \n" +
@@ -238,7 +247,7 @@ public class YamlTokeniserTest extends WireTestCommon {
                         "MAPPING_END \n" +
                         "MAPPING_END \n" +
                         "DOCUMENT_END \n",
-                doTest("yaml/int-mapping-incomplete.yaml")); // Invoke the tokenization utility and verify the output
+                doTest(resource));
     }
 
     // Test case for tokenizing YAML content with a complete int mapping
