@@ -67,6 +67,12 @@ public class WireWriteWindowAndParserBoundsTest extends WireTestCommon {
         Field lastStartField = VanillaWireParser.class.getDeclaredField("lastStart");
         lastStartField.setAccessible(true);
         lastStartField.setLong(parser, Long.MAX_VALUE - 512L);
+        // A previous message has a name. The initial sentinel is illegal in XML test reports.
+        Field nameField = VanillaWireParser.class.getDeclaredField("lastEventName");
+        nameField.setAccessible(true);
+        StringBuilder name = (StringBuilder) nameField.get(parser);
+        name.setLength(0);
+        name.append("previous");
 
         m.invoke(parser, wire, Long.MAX_VALUE - 1L);
         assertEquals(2, hexCalls.size());
