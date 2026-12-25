@@ -15,44 +15,44 @@ class JsonExplicitBytesTest {
 
     @Test
     void releasedTypedRecordDecodesIntoAReusedArray() {
-        Bytes<?> record = Bytes.from("\"payload\": { \"@!binary\" : \"AQID/w==\" }, \"next\":7");
+        Bytes<?> entry = Bytes.from("\"payload\": { \"@!binary\" : \"AQID/w==\" }, \"next\":7");
         try {
-            JSONWire wire = new JSONWire(record);
+            JSONWire wire = new JSONWire(entry);
             byte[] reuse = new byte[4];
             assertSame(reuse, wire.read("payload").bytes(reuse));
             assertArrayEquals(BINARY, reuse);
             assertEquals(7, wire.read("next").int32());
         } finally {
-            record.releaseLast();
+            entry.releaseLast();
         }
     }
 
     @Test
     void textAndBase64LookingTextRemainLiteral() {
         for (String s : new String[]{"abcd", "hello", "AQID/w=="}) {
-            Bytes<?> record = Bytes.from("\"payload\":\"" + s + "\",\"next\":7");
+            Bytes<?> entry = Bytes.from("\"payload\":\"" + s + "\",\"next\":7");
             try {
-                JSONWire wire = new JSONWire(record);
+                JSONWire wire = new JSONWire(entry);
                 assertArrayEquals(s.getBytes(StandardCharsets.US_ASCII), wire.read("payload").bytes());
                 assertEquals(7, wire.read("next").int32());
             } finally {
-                record.releaseLast();
+                entry.releaseLast();
             }
         }
     }
 
     @Test
     void emptyTaggedValueClearsExistingDestination() {
-        Bytes<?> record = Bytes.from("\"payload\":{\"@!binary\":\"\"},\"next\":7");
+        Bytes<?> entry = Bytes.from("\"payload\":{\"@!binary\":\"\"},\"next\":7");
         Bytes<?> output = Bytes.from("old");
         try {
-            JSONWire wire = new JSONWire(record);
+            JSONWire wire = new JSONWire(entry);
             wire.read("payload").bytes(output);
             assertEquals(0, output.readRemaining());
             assertEquals(7, wire.read("next").int32());
         } finally {
             output.releaseLast();
-            record.releaseLast();
+            entry.releaseLast();
         }
     }
 
@@ -76,9 +76,9 @@ class JsonExplicitBytesTest {
     void typedStoreAndArrayAccessorsRecogniseTheExplicitTag() {
         for (boolean types : new boolean[]{false, true}) {
             for (Class<?> type : new Class<?>[]{Bytes.class, BytesStore.class, byte[].class}) {
-                Bytes<?> record = Bytes.from("\"payload\":{\"@!binary\":\"AQID/w==\"},\"next\":7");
+                Bytes<?> entry = Bytes.from("\"payload\":{\"@!binary\":\"AQID/w==\"},\"next\":7");
                 try {
-                    JSONWire wire = new JSONWire(record).useTypes(types);
+                    JSONWire wire = new JSONWire(entry).useTypes(types);
                     Object payload = wire.read("payload").object(type);
                     if (type == byte[].class) {
                         assertArrayEquals(BINARY, (byte[]) payload);
@@ -92,7 +92,7 @@ class JsonExplicitBytesTest {
                     }
                     assertEquals(7, wire.read("next").int32());
                 } finally {
-                    record.releaseLast();
+                    entry.releaseLast();
                 }
             }
         }
@@ -100,9 +100,9 @@ class JsonExplicitBytesTest {
 
     @Test
     void genericTypedReadReturnsTheBinaryStoreAndPreservesTheNextField() {
-        Bytes<?> record = Bytes.from("\"payload\":{\"@!binary\":\"AQID/w==\"},\"next\":7");
+        Bytes<?> entry = Bytes.from("\"payload\":{\"@!binary\":\"AQID/w==\"},\"next\":7");
         try {
-            JSONWire wire = new JSONWire(record).useTypes(true);
+            JSONWire wire = new JSONWire(entry).useTypes(true);
             BytesStore<?, ?> store = (BytesStore<?, ?>) wire.read("payload").object();
             try {
                 assertArrayEquals(BINARY, store.toByteArray());
@@ -111,30 +111,31 @@ class JsonExplicitBytesTest {
             }
             assertEquals(7, wire.read("next").int32());
         } finally {
-            record.releaseLast();
+            entry.releaseLast();
         }
     }
 
     @Test
     void ordinaryObjectWithAnotherPropertyRemainsText() {
         String object = "{\"@!binary\":\"AQID/w==\",\"mode\":1}";
-        Bytes<?> record = Bytes.from("\"payload\":" + object + ",\"next\":7");
+        Bytes<?> entry = Bytes.from("\"payload\":" + object + ",\"next\":7");
         try {
-            JSONWire wire = new JSONWire(record);
+            JSONWire wire = new JSONWire(entry);
             assertArrayEquals(object.getBytes(StandardCharsets.US_ASCII), wire.read("payload").bytes());
             assertEquals(7, wire.read("next").int32());
         } finally {
-            record.releaseLast();
+            entry.releaseLast();
         }
     }
 
     @Test
     void badBase64InAnExplicitWrapperGetsAFormatError() {
-        Bytes<?> record = Bytes.from("\"payload\":{\"@!binary\":\"not base64\"}");
+        Bytes<?> entry = Bytes.from("\"payload\":{\"@!binary\":\"not base64\"}");
         try {
-            assertThrows(IORuntimeException.class, () -> new JSONWire(record).read("payload").bytes());
+            ValueIn valueIn = new JSONWire(entry).read("payload");
+            assertThrows(IORuntimeException.class, () -> valueIn.bytes());
         } finally {
-            record.releaseLast();
+            entry.releaseLast();
         }
     }
 }

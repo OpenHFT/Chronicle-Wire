@@ -1649,27 +1649,30 @@ public class JSONWire extends TextWire {
             if (aClass != null)
                 return Jvm.uncheckedCast(aClass);
 
-            if (!hasTypeDefinition()) {
+            if (!hasTypeDefinition())
                 return super.object(using, clazz, bestEffort);
-            } else {
-                final StringBuilder sb = acquireStringBuilder();
-                sb.setLength(0);
-                readTypeDefinition(sb);
-                final Class<E> overrideClass = Jvm.uncheckedCast(classLookup().forName(sb.subSequence(1, sb.length())));
-                if (clazz != null && !clazz.isAssignableFrom(overrideClass))
-                    throw new ClassCastException("Unable to cast " + overrideClass.getName() + " to " + clazz.getName());
-                if (using != null && !overrideClass.isInstance(using))
-                    throw new ClassCastException("Unable to reuse a " + using.getClass().getName() + " as a " + overrideClass.getName());
-                final E result = super.object(using, overrideClass, bestEffort);
 
-                // remove the closing bracket from the type definition
-                consumePadding();
-                final char endBracket = bytes.readChar();
-                assert endBracket == '}' : "Missing end bracket }, got " + endBracket + " from " + bytes;
-                consumePadding(1);
+            return readTypedObject(using, clazz, bestEffort);
+        }
 
-                return result;
-            }
+        private <E> E readTypedObject(@Nullable E using, @Nullable Class<? extends E> clazz, boolean bestEffort) throws InvalidMarshallableException {
+            final StringBuilder sb = acquireStringBuilder();
+            sb.setLength(0);
+            readTypeDefinition(sb);
+            final Class<E> overrideClass = Jvm.uncheckedCast(classLookup().forName(sb.subSequence(1, sb.length())));
+            if (clazz != null && !clazz.isAssignableFrom(overrideClass))
+                throw new ClassCastException("Unable to cast " + overrideClass.getName() + " to " + clazz.getName());
+            if (using != null && !overrideClass.isInstance(using))
+                throw new ClassCastException("Unable to reuse a " + using.getClass().getName() + " as a " + overrideClass.getName());
+            final E result = super.object(using, overrideClass, bestEffort);
+
+            // remove the closing bracket from the type definition
+            consumePadding();
+            final char endBracket = bytes.readChar();
+            assert endBracket == '}' : "Missing end bracket }, got " + endBracket + " from " + bytes;
+            consumePadding(1);
+
+            return result;
         }
 
         /**
