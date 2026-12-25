@@ -61,6 +61,8 @@ public class TextWire extends YamlWireOut<TextWire> {
     static final ThreadLocal<WeakReference<StopCharTester>> ESCAPED_SINGLE_QUOTES = new ThreadLocal<>();//ThreadLocal.withInitial(() -> StopCharTesters.SINGLE_QUOTES.escaping());
     static final ThreadLocal<WeakReference<StopCharTester>> ESCAPED_END_OF_TEXT = new ThreadLocal<>();// ThreadLocal.withInitial(() -> TextStopCharsTesters.END_OF_TEXT.escaping());
     static final ThreadLocal<WeakReference<StopCharsTester>> STRICT_ESCAPED_END_OF_TEXT = new ThreadLocal<>();// ThreadLocal.withInitial(() -> TextStopCharsTesters.END_OF_TEXT.escaping());
+    // Per-thread reusable cache holding a WeakReference so entries can be reclaimed on GC
+    @SuppressWarnings("java:S5164")
     private static final ThreadLocal<WeakReference<StopCharsTester>> ESCAPED_END_EVENT_NAME = new ThreadLocal<>();
     static final Pattern REGX_PATTERN = Pattern.compile("\\.|\\$");
 
@@ -199,7 +201,8 @@ public class TextWire extends YamlWireOut<TextWire> {
     public static <ACS extends Appendable & CharSequence> void unescape(@NotNull ACS sb) {
         int end = 0;
         int length = sb.length();
-        for (int i = 0; i < length; i++) {
+        int i = 0;
+        while (i < length) {
             char ch = sb.charAt(i);
             // Check if the character is an escape character and if there's a character after it
             if (ch == '\\' && i < length - 1) {
@@ -271,6 +274,7 @@ public class TextWire extends YamlWireOut<TextWire> {
             }
             // Set the unescaped character into the sequence
             AppendableUtil.setCharAt(sb, end++, ch);
+            i++;
         }
         // Validate the length consistency after unescaping
         if (length != sb.length())
@@ -1194,12 +1198,16 @@ public class TextWire extends YamlWireOut<TextWire> {
     }
 
     private boolean hasClosingQuote(long start, long limit, char quote) {
-        for (long i = start; i < limit; i++) {
+        long i = start;
+        while (i < limit) {
             int ch = bytes.readUnsignedByte(i);
-            if (ch == '\\')
-                i++;
-            else if (ch == quote || ch == 0)
+            if (ch == '\\') {
+                i += 2;
+            } else if (ch == quote || ch == 0) {
                 return ch == quote;
+            } else {
+                i++;
+            }
         }
         return false;
     }
@@ -1266,26 +1274,6 @@ public class TextWire extends YamlWireOut<TextWire> {
             return 0;
         }
         return Maths.toInt32(pos - lineStart);
-    }
-
-    private boolean dashStartsLine() {
-        for (long pos = bytes.readPosition(); pos > Math.max(lineStart, bytes.start()); ) {
-            int ch = bytes.readUnsignedByte(--pos);
-            if (ch != ' ' && ch != '\t')
-                return false;
-        }
-        return true;
-    }
-
-    private boolean dashEndsLine() {
-        for (long pos = bytes.readPosition() + 1; pos < bytes.readLimit(); pos++) {
-            int ch = bytes.readUnsignedByte(pos);
-            if (ch == '\r' || ch == '\n')
-                return true;
-            if (ch != ' ' && ch != '\t')
-                return false;
-        }
-        return true;
     }
 
     /**
@@ -1649,7 +1637,7 @@ public class TextWire extends YamlWireOut<TextWire> {
          *
          * @throws IORuntimeException if the input ends before the closing {@code quote}
          */
-        private <ACS extends Appendable & CharSequence> void readText(@NotNull ACS destination, @NotNull StopCharTester quotes, char quote) {
+        private <A extends Appendable & CharSequence> void readText(@NotNull A destination, @NotNull StopCharTester quotes, char quote) {
             // Skip the initial quote (either ' or ")
             bytes.readSkip(1);
             final long start = bytes.readPosition();
@@ -1870,30 +1858,34 @@ public class TextWire extends YamlWireOut<TextWire> {
                 case '"':
                 case '\'':
                 default:
-                    // Consume any other value
-                    long valueStart = bytes.readPosition();
-                    consumeValue();
-                    // Skip any trailing whitespace or padding
-                    // peekBack() returns -1 at the start of the readable window
-                    int pb;
-                    while ((pb = peekBack()) >= 0 && pb <= ' ')
-                        bytes.readSkip(-1);
-                    // A control character can end an empty value. Trimming must not move back into the
-                    // previous field, or a caller that skips fields never reaches the end of the input.
-                    if (bytes.readPosition() < valueStart) {
-                        bytes.readPosition(valueStart);
-                    } else if (peekBack() == ',') { // Check for comma separator, if present skip it
-                        bytes.readSkip(-1);
-                        break;
-                    }
-                    // Consume any padding after the value
-                    consumePadding();
-                    // Check for a key-value separator and consume the associated value if present
-                    if (peekCode() == ':' && isASeparator(peekCodeNext())) {
-                        readCode();
-                        consumeAny();
-                    }
+                    consumeScalarAndValue();
                     break;
+            }
+        }
+
+        private void consumeScalarAndValue() {
+            // Consume any other value
+            long valueStart = bytes.readPosition();
+            consumeValue();
+            // Skip any trailing whitespace or padding
+            // peekBack() returns -1 at the start of the readable window
+            int pb;
+            while ((pb = peekBack()) >= 0 && pb <= ' ')
+                bytes.readSkip(-1);
+            // A control character can end an empty value. Trimming must not move back into the
+            // previous field, or a caller that skips fields never reaches the end of the input.
+            if (bytes.readPosition() < valueStart) {
+                bytes.readPosition(valueStart);
+            } else if (peekBack() == ',') { // Check for comma separator, if present skip it
+                bytes.readSkip(-1);
+                return;
+            }
+            // Consume any padding after the value
+            consumePadding();
+            // Check for a key-value separator and consume the associated value if present
+            if (peekCode() == ':' && isASeparator(peekCodeNext())) {
+                readCode();
+                consumeAny();
             }
         }
 
@@ -3048,18 +3040,7 @@ public class TextWire extends YamlWireOut<TextWire> {
                 case '!':
                     return object(reusableInstance, type);
                 case '-':
-                    int next = peekCodeNext();
-                    if (next == ' ' || next == '\t' || next == '\r' || next == '\n') {
-                        if (dashStartsLine())
-                            return readList(indentation(), null);
-                        if (dashEndsLine()) {
-                            readCode();
-                            return "-";
-                        }
-                        if (next == ' ')
-                            return readList(indentation(), null);
-                    }
-                    return valueIn.readNumber();
+                    return readDashValue();
                 case '[':
                     return readSequence(strategy.type());
                 case '{':
@@ -3105,6 +3086,45 @@ public class TextWire extends YamlWireOut<TextWire> {
                 default:
                     return text;
             }
+        }
+
+        @Nullable
+        private Object readDashValue() throws InvalidMarshallableException {
+            int next = peekCodeNext();
+            if (next == ' ' || next == '\t' || next == '\r' || next == '\n') {
+                if (dashStartsLine())
+                    return readList(indentation(), null);
+                if (dashEndsLine()) {
+                    readCode();
+                    return "-";
+                }
+                if (next == ' ')
+                    return readList(indentation(), null);
+            }
+            return valueIn.readNumber();
+        }
+
+        private boolean dashStartsLine() {
+            long start = Math.max(lineStart, bytes.start());
+            long pos = bytes.readPosition();
+            while (pos > start) {
+                pos--;
+                int ch = bytes.readUnsignedByte(pos);
+                if (ch != ' ' && ch != '\t')
+                    return false;
+            }
+            return true;
+        }
+
+        private boolean dashEndsLine() {
+            for (long pos = bytes.readPosition() + 1; pos < bytes.readLimit(); pos++) {
+                int ch = bytes.readUnsignedByte(pos);
+                if (ch == '\r' || ch == '\n')
+                    return true;
+                if (ch != ' ' && ch != '\t')
+                    return false;
+            }
+            return true;
         }
 
         /**

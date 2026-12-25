@@ -15,13 +15,18 @@ class ReservedScalarIndicatorTest {
         for (char indicator : new char[]{'@', '`'}) {
             Bytes<?> bytes = Bytes.from("name: " + indicator + "desk\n");
             try {
+                Wire wire = WireType.YAML_ONLY.apply(bytes);
                 UnsupportedOperationException error = assertThrows(UnsupportedOperationException.class,
-                        () -> WireType.YAML_ONLY.apply(bytes).read("name").text());
+                        () -> readFieldText(wire, "name"));
                 assertEquals("Reserved indicator '" + indicator + "' at position 6 must be quoted", error.getMessage());
             } finally {
                 bytes.releaseLast();
             }
         }
+    }
+
+    private static String readFieldText(Wire wire, String key) {
+        return wire.read(key).text();
     }
 
     @Test

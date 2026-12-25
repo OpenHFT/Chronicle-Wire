@@ -105,16 +105,16 @@ public class TextMethodWriterInvocationHandler extends AbstractMethodWriterInvoc
         Annotation[][] annotations = method.getParameterAnnotations();
         for (int i = 0; i < annotations.length; i++) {
             for (Annotation annotation : annotations[i]) {
-                Class<?> converter;
+                Class<?> converter = null;
                 if (annotation instanceof LongConversion)
                     converter = ((LongConversion) annotation).value();
                 else if (annotation.annotationType().isAnnotationPresent(LongConversion.class))
                     converter = annotation.annotationType();
-                else
-                    continue;
-                Consumer<Object[]> next = buildLongConverter(converter, i);
-                result = result == NOOP_CONSUMER ? next : result.andThen(next);
-                break;
+                if (converter != null) {
+                    Consumer<Object[]> next = buildLongConverter(converter, i);
+                    result = result == NOOP_CONSUMER ? next : result.andThen(next);
+                    break;
+                }
             }
         }
         return result;

@@ -46,8 +46,9 @@ class TextEscapeGrammarTest {
     void quotedCsvFieldsShareTheTextEscapeRules() {
         CSVWire csv = CSVWire.from("id,value\nrow,\"" + BAD + "\"\n");
         try {
-            assertThrows(IORuntimeException.class, () -> csv.readEventName(new StringBuilder()).marshallable(
-                    row -> row.read("value").text()));
+            ValueIn rowValue = csv.readEventName(new StringBuilder());
+            ReadMarshallable reader = row -> row.read("value").text();
+            assertThrows(IORuntimeException.class, () -> rowValue.marshallable(reader));
         } finally {
             csv.bytes().releaseLast();
         }
