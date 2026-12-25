@@ -91,7 +91,8 @@ public class YamlWire extends YamlWireOut<YamlWire> {
     @NotNull
     @Override
     protected Quotes needsQuotes(@NotNull CharSequence cs) {
-        // Quote strings such as ".5" so they read back as text.
+        // ScalarTypePreservationTest#dotPrefixedNumericTextRetainsType demonstrates that a dot-prefixed numeric-looking String must be
+        // quoted or YamlWire reads it back as a Double. Quoting every dot-prefixed String would unnecessarily alter established output.
         if (cs.length() > 1 && cs.charAt(0) == '.' && cs.charAt(1) >= '0' && cs.charAt(1) <= '9')
             return Quotes.DOUBLE;
         return super.needsQuotes(cs);
@@ -434,7 +435,8 @@ public class YamlWire extends YamlWireOut<YamlWire> {
 
     @Override
     public DocumentContext acquireWritingDocument(boolean metaData) {
-        // Only a chained write continues the open document.
+        // WriteDocumentContextTest#nestedYaml and #chainedYaml demonstrate that YAML must
+        // distinguish a nested acquisition from continuation of an explicitly chained document.
         if (writeContext != null && writeContext.isOpen() && writeContext.chainedElement())
             return writeContext;
         return writingDocument(metaData);
@@ -2421,7 +2423,8 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             @Nullable StringBuilder s = textTo0(acquireStringBuilder());
             if (yt.current() == YamlToken.LITERAL)
                 return s;
-            // Only unquoted scalars can be booleans.
+            // BooleanScalarTypePreservationTest#textAndTypedBooleansRetainTypes shows that quoted YAML booleans became Booleans.
+            // Check the original quote before the spelling; decoded text alone loses the String/Boolean distinction.
             if (blockQuoteChar == 0 && StringUtils.isEqual(s, "true"))
                 return true;
             if (blockQuoteChar == 0 && StringUtils.isEqual(s, "false"))
