@@ -23,15 +23,14 @@ public class WriteOverEOFTest extends WireTestCommon {
             bytes.writePosition(eofPosition);
             bytes.writeInt(eofPosition, END_OF_DATA);
 
-            assertThrows(WriteAfterEOFException.class, () -> wire.enterHeader(128));
-            assertFalse(((AbstractWire) wire).isInsideHeader());
-            assertEquals(eofPosition, bytes.writePosition());
-            assertEquals(END_OF_DATA, bytes.readVolatileInt(eofPosition));
-
-            assertThrows(WriteAfterEOFException.class, () -> wire.enterHeader(128));
-            assertFalse(((AbstractWire) wire).isInsideHeader());
-            assertEquals(eofPosition, bytes.writePosition());
-            assertEquals(END_OF_DATA, bytes.readVolatileInt(eofPosition));
+            // Repeat the attempt to verify the first failure cleared insideHeader instead of
+            // masking subsequent EOF rejections with a nested-header assertion error.
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                assertThrows(WriteAfterEOFException.class, () -> wire.enterHeader(128));
+                assertFalse(((AbstractWire) wire).isInsideHeader());
+                assertEquals(eofPosition, bytes.writePosition());
+                assertEquals(END_OF_DATA, bytes.readVolatileInt(eofPosition));
+            }
         } finally {
             bytes.releaseLast();
         }
