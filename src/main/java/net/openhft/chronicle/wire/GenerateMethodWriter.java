@@ -818,13 +818,15 @@ public class GenerateMethodWriter {
             if (!name.isEmpty() && (WireType.TEXT == wireType || WireType.YAML == wireType)) {
                 String out = multipleArgs ? "_v_" : VALUE_OUT_VAR;
                 String text = "_converted" + j + "_";
-                body.append("CharSequence ").append(text).append(" = ").append(name).append(".INSTANCE.asText(").append(p.getName()).append(");\n");
+                body.append("CharSequence ").append(text).append(" = ").append(name)
+                        .append(".INSTANCE.asText(").append(p.getName()).append(");\n");
                 body.append("if (").append(name).append(".INSTANCE.allSafeChars() && ").append(text).append(".length() > 0) ")
                         .append(out).append(".rawText(").append(text).append(");\n");
                 body.append("else ").append(out).append(".text(").append(text).append(");\n");
             } else if (p.getType().isPrimitive() || CharSequence.class.isAssignableFrom(p.getType())) {
                 if (longConversion != null && (p.getType() == long.class || CharSequence.class.isAssignableFrom(p.getType())))
-                    body.append(format("%s.writeLong(%s.INSTANCE, %s);\n", multipleArgs ? "_v_" : VALUE_OUT_VAR, longConversion.value().getName(), p.getName()));
+                    body.append(format("%s.writeLong(%s.INSTANCE, %s);\n",
+                            multipleArgs ? "_v_" : VALUE_OUT_VAR, longConversion.value().getName(), p.getName()));
                 else
                     body.append(format("%s.%s(%s);\n", multipleArgs ? "_v_" : VALUE_OUT_VAR, toString(erase(parameterTypes[j])), p.getName()));
             } else
