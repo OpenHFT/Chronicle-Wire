@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class ThreadLocalisedMetricsOut implements MetricsOut {
 
+    // Reference swapped atomically via defaultHandler(); read lock-free on each call.
     @SuppressWarnings("java:S3077")
     private volatile MetricsOut defaultOut;
     private final ThreadLocal<MetricsOut> outTL = new ThreadLocal<>();
@@ -45,6 +46,7 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
     }
 
     @Override
+    @SuppressWarnings("java:S1181") // Sink failures must never propagate into caller code.
     public void counterMetric(CounterMetric metric) {
         MetricsOut out = resolve();
         if (out instanceof IgnoresEverything)
@@ -57,6 +59,7 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
     }
 
     @Override
+    @SuppressWarnings("java:S1181") // Sink failures must never propagate into caller code.
     public void gaugeMetric(GaugeMetric metric) {
         MetricsOut out = resolve();
         if (out instanceof IgnoresEverything)
@@ -69,6 +72,7 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
     }
 
     @Override
+    @SuppressWarnings("java:S1181") // Sink failures must never propagate into caller code.
     public void histogramMetric(HistogramMetric metric) {
         MetricsOut out = resolve();
         if (out instanceof IgnoresEverything)
@@ -81,6 +85,7 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
     }
 
     @Override
+    @SuppressWarnings("java:S1181") // Sink failures must never propagate into caller code.
     public void rateMetric(RateMetric metric) {
         MetricsOut out = resolve();
         if (out instanceof IgnoresEverything)
@@ -93,6 +98,7 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
     }
 
     @Override
+    @SuppressWarnings("java:S1181") // Sink failures must never propagate into caller code.
     public void pointEvent(PointEvent metric) {
         MetricsOut out = resolve();
         if (out instanceof IgnoresEverything)

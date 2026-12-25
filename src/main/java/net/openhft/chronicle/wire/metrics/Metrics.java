@@ -48,6 +48,7 @@ public final class Metrics {
     // One process-global registry per source; independent registries come from newRegistry().
     private static final Map<String, MetricsRegistry> REGISTRIES = new ConcurrentHashMap<>();
 
+    // Swapped atomically under Metrics.class lock; read without locking on lookup paths.
     @SuppressWarnings("java:S3077")
     private static volatile MetricsBinding binding;
 

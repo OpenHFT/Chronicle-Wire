@@ -65,8 +65,8 @@ public abstract class Instrument implements AutoCloseable {
         owner.addLabel(this, metric, key, value);
     }
 
-    void registered(MetricsRegistry registry, String identityKey) {
-        this.registry = registry;
+    void registered(MetricsRegistry owner, String identityKey) {
+        this.registry = owner;
         this.identityKey = identityKey;
     }
 
