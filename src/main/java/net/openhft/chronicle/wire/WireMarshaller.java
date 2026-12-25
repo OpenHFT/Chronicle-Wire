@@ -1105,7 +1105,9 @@ public class WireMarshaller<T> {
                             isLeaf = false;
 
                         Object defaultValue = defaultObject == null ? null : field.get(defaultObject);
-                        if (defaultValue instanceof SelfDescribingMarshallable && !(defaultValue instanceof CoreDynamicEnum) && MarshallableDefaultFieldAccess.reflective(defaultValue))
+                        if (defaultValue instanceof SelfDescribingMarshallable
+                                && !(defaultValue instanceof CoreDynamicEnum)
+                                && MarshallableDefaultFieldAccess.reflective(defaultValue))
                             return new MarshallableDefaultFieldAccess(field, isLeaf, defaultObject, (SelfDescribingMarshallable) defaultValue);
                         if (defaultValue != null && defaultValue instanceof Resettable && !(defaultValue instanceof DynamicEnum))
                             return new ResettableFieldAccess(field, isLeaf, defaultValue);
@@ -1862,7 +1864,8 @@ public class WireMarshaller<T> {
         }
 
         @Override
-        protected void readValue(Object o, Object defaults, ValueIn read, boolean overwrite) throws IllegalAccessException, InvalidMarshallableException {
+        protected void readValue(Object o, Object defaults, ValueIn read, boolean overwrite)
+                throws IllegalAccessException, InvalidMarshallableException {
             if (read.isPresent())
                 super.readValue(o, defaults, read, overwrite);
             else if (overwrite && defaults != null)
@@ -2227,8 +2230,33 @@ public class WireMarshaller<T> {
             return replacement;
         }
 
-        static Collection writableList(Field field, Object target, Collection current) throws IllegalAccessException {
-            return writableCollection(field, target, current, ArrayList::new);
+        @SuppressWarnings("java:S3011") // Reflective field write is required to copy collection fields.
+        static void copyCollection(Field field, Supplier<Collection> collectionSupplier,
+                                   Object from, Object to, boolean restoringDefaults,
+                                   boolean copyElements) throws IllegalAccessException {
+            Collection fromColl = (Collection) field.get(from);
+            if (fromColl == null) {
+                field.set(to, null);
+                return;
+            }
+            if (from == to)
+                return;
+            Collection coll = writableCollection(field, to, (Collection) field.get(to), collectionSupplier);
+            if (coll == fromColl && !restoringDefaults)
+                return;
+            if (coll == null || coll == fromColl) {
+                coll = collectionSupplier.get();
+                field.set(to, coll);
+            }
+            coll.clear();
+            if (fromColl.isEmpty())
+                return;
+            if (copyElements) {
+                for (Object item : fromColl)
+                    coll.add(ownedElement(item));
+            } else {
+                coll.addAll(fromColl);
+            }
         }
 
         // Supplier to provide a new instance of a Collection
@@ -2344,37 +2372,13 @@ public class WireMarshaller<T> {
 
         @Override
         protected void copy(Object from, Object to) throws IllegalAccessException {
-            copyCollection(from, to, false);
+            copyCollection(field, collectionSupplier, from, to, false, false);
         }
 
         @Override
         protected void setDefaultValue(Object defaults, Object target) throws IllegalAccessException {
             if (defaults != target)
-                copyCollection(defaults, target, true);
-        }
-
-        private void copyCollection(Object from, Object to, boolean restoringDefaults) throws IllegalAccessException {
-            Collection fromColl = (Collection) field.get(from);
-            if (fromColl == null) {
-                field.set(to, null);
-                return;
-            }
-            if (from == to)
-                return;
-            Collection coll = CollectionFieldAccess.writableCollection(field, to, (Collection) field.get(to), collectionSupplier);
-            if (coll == fromColl && !restoringDefaults)
-                return;
-            if (coll == null || coll == fromColl) {
-                coll = collectionSupplier.get();
-                field.set(to, coll);
-            }
-            coll.clear();
-            if (restoringDefaults) {
-                for (Object item : fromColl)
-                    coll.add(ownedElement(item));
-            } else {
-                coll.addAll(fromColl);
-            }
+                copyCollection(field, collectionSupplier, defaults, target, true, true);
         }
 
         @Override
@@ -2504,34 +2508,13 @@ public class WireMarshaller<T> {
 
         @Override
         protected void copy(Object from, Object to) throws IllegalAccessException {
-            copyStringCollection(from, to, false);
+            CollectionFieldAccess.copyCollection(field, collectionSupplier, from, to, false, false);
         }
 
         @Override
         protected void setDefaultValue(Object defaults, Object target) throws IllegalAccessException {
             if (defaults != target)
-                copyStringCollection(defaults, target, true);
-        }
-
-        @SuppressWarnings("java:S3011") // Reflective field write is required to copy string collection fields.
-        private void copyStringCollection(Object from, Object to, boolean restoringDefaults) throws IllegalAccessException {
-            Collection fromColl = (Collection) field.get(from);
-            if (fromColl == null) {
-                field.set(to, null);
-                return;
-            }
-            if (from == to)
-                return;
-            Collection coll = CollectionFieldAccess.writableCollection(field, to, (Collection) field.get(to), collectionSupplier);
-            if (coll == fromColl && !restoringDefaults)
-                return;
-            if (coll == null || coll == fromColl) {
-                coll = collectionSupplier.get();
-                field.set(to, coll);
-            }
-            coll.clear();
-            if (!fromColl.isEmpty())
-                coll.addAll(fromColl);
+                CollectionFieldAccess.copyCollection(field, collectionSupplier, defaults, target, true, false);
         }
 
         @Override
@@ -2552,7 +2535,8 @@ public class WireMarshaller<T> {
                 restoreDefaultStringCollection(o, defaults, coll, overwrite);
         }
 
-        private void restoreDefaultStringCollection(Object o, Object defaults, Collection coll, boolean overwrite) throws IllegalAccessException {
+        private void restoreDefaultStringCollection(Object o, Object defaults, Collection coll, boolean overwrite)
+                throws IllegalAccessException {
             Collection defaultColl = overwrite ? null : (Collection) field.get(defaults);
             if (defaultColl == null) {
                 field.set(o, null);
@@ -2591,7 +2575,8 @@ public class WireMarshaller<T> {
                 Collections.unmodifiableNavigableMap(new TreeMap<>()).getClass()
         ));
 
-        @SuppressWarnings({"java:S1168", "java:S3011"}) // Callers check for null to allocate a mutable map; reflective write replaces unwritable JDK maps.
+        // Callers check for null to allocate a mutable map; reflective write replaces unwritable JDK maps.
+        @SuppressWarnings({"java:S1168", "java:S3011"})
         static Map writableMap(Field field, Object target, Map current, Supplier<Map> supplier) throws IllegalAccessException {
             if (current == null)
                 return null;
