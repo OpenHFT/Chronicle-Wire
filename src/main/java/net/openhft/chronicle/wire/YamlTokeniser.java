@@ -1224,14 +1224,7 @@ public class YamlTokeniser {
             return true;
         if (length == 1)
             return in.peekUnsignedByte(blockStart) == '~';
-        if (length != 4)
-            return false;
-        int first = in.peekUnsignedByte(blockStart);
-        int second = in.peekUnsignedByte(blockStart + 1);
-        int third = in.peekUnsignedByte(blockStart + 2);
-        int fourth = in.peekUnsignedByte(blockStart + 3);
-        return ((first == 'n' || first == 'N') && second == 'u' && third == 'l' && fourth == 'l')
-                || (first == 'N' && second == 'U' && third == 'L' && fourth == 'L');
+        return length == 4 && YamlWireOut.isNullWord(in, blockStart);
     }
 
     /**

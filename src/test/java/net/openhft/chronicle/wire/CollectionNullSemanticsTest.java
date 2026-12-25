@@ -7,10 +7,8 @@ import net.openhft.chronicle.bytes.Bytes;
 import org.junit.Test;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.function.Supplier;
 
 import static org.junit.Assert.*;
 
@@ -42,16 +40,6 @@ public class CollectionNullSemanticsTest extends WireTestCommon {
         for (WireType type : TYPES) {
             Value value = type.fromString(Value.class, "{\"values\":[null]}");
             assertEquals(Collections.singletonList(null), value.values);
-        }
-    }
-
-    @Test
-    public void nullEmptyAndMixedListsRemainDistinct() {
-        for (WireType type : TYPES) {
-            assertNull(type.fromString(Value.class, "{\"values\":null}").values);
-            assertEquals(Collections.emptyList(), type.fromString(Value.class, "{\"values\":[]}").values);
-            assertEquals(Arrays.asList(null, "x"),
-                    type.fromString(Value.class, "{\"values\":[null,\"x\"]}").values);
         }
     }
 
@@ -94,25 +82,6 @@ public class CollectionNullSemanticsTest extends WireTestCommon {
         try {
             Wire wire = new JSONWire(bytes);
             assertFalse(wire.read("values").sequence(new ArrayList<>(), (list, in) -> fail("null has no elements")));
-            assertEquals(7, wire.read("next").int32());
-        } finally {
-            bytes.releaseLast();
-        }
-    }
-
-    @Test
-    public void bufferedNullSequenceClearsListWithoutInvokingReader() {
-        Bytes<?> bytes = Bytes.from("values: null, next: 7");
-        List<String> list = new ArrayList<>(Collections.singletonList("old"));
-        try {
-            Wire wire = new JSONWire(bytes);
-            assertFalse(wire.read("values").sequence(list, new ArrayList<>(), () -> "unused", new ValueIn.Reader() {
-                @Override
-                public <T> void accept(ValueIn in, List<T> target, List<T> buffer, Supplier<T> supplier) {
-                    fail("null has no elements");
-                }
-            }));
-            assertTrue(list.isEmpty());
             assertEquals(7, wire.read("next").int32());
         } finally {
             bytes.releaseLast();

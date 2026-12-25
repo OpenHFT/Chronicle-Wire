@@ -2927,7 +2927,7 @@ public class TextWire extends YamlWireOut<TextWire> {
             }
 
             int length = peekCode() == '~' ? 1 : 4;
-            if ((peekCode() == '~' || isYamlNullWord())
+            if ((peekCode() == '~' || (bytes.readRemaining() >= 4 && isNullWord(bytes, bytes.readPosition())))
                     && isScalarEnd(bytes.readPosition() + length)) {
                 bytes.readSkip(length);
                 consumePadding(1);
@@ -2935,20 +2935,6 @@ public class TextWire extends YamlWireOut<TextWire> {
             }
 
             return false;
-        }
-
-        private boolean isYamlNullWord() {
-            if (bytes.readRemaining() < 4)
-                return false;
-            long position = bytes.readPosition();
-            int first = bytes.peekUnsignedByte(position);
-            if (first != 'n' && first != 'N')
-                return false;
-            int second = bytes.peekUnsignedByte(position + 1);
-            int third = bytes.peekUnsignedByte(position + 2);
-            int fourth = bytes.peekUnsignedByte(position + 3);
-            return (second == 'u' && third == 'l' && fourth == 'l')
-                    || (first == 'N' && second == 'U' && third == 'L' && fourth == 'L');
         }
 
         protected boolean isScalarEnd(long position) {
