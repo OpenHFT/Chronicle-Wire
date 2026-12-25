@@ -821,6 +821,7 @@ A `Bytes` passed to an argument declared as another `CharSequence` type is also 
 Arguments declared as `byte[]` or `Object`, and the byte fields of a DTO argument, follow the rules above.
 
 Set `tagBinary(true)`, or the system property `wire.json.tagBinary`, only when every reader understands the wrapper.
+Early Access (`-Dchronicle.ea=true`) enables `wire.json.tagBinary` by default unless `-Dwire.json.tagBinary=false` (or `tagBinary(false)`) is set.
 Wire 2026.12 and earlier can return its text as the value.
 
 ==== Handling of special floating point values such as Double.NaN

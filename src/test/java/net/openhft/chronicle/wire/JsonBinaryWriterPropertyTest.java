@@ -16,11 +16,22 @@ class JsonBinaryWriterPropertyTest extends WireTestCommon {
     void propertySelectsTaggedOutputForNewWriters() {
         String key = "wire.json.tagBinary";
         String saved = System.getProperty(key);
+        String savedEa = System.getProperty("chronicle.ea");
         Bytes<?> buffer = Bytes.allocateElasticOnHeap();
         try {
             System.clearProperty(key);
+            System.clearProperty("chronicle.ea");
             new JSONWire(buffer).getValueOut().bytes(new byte[]{1, 2, 3});
             assertEquals("\"AQID\"", buffer.toString());
+            System.setProperty("chronicle.ea", "true");
+            buffer.clear();
+            new JSONWire(buffer).getValueOut().bytes(new byte[]{1, 2, 3});
+            assertEquals("{\"@!binary\":\"AQID\"}", buffer.toString());
+            System.setProperty(key, "false");
+            buffer.clear();
+            new JSONWire(buffer).getValueOut().bytes(new byte[]{1, 2, 3});
+            assertEquals("\"AQID\"", buffer.toString());
+            System.setProperty("chronicle.ea", "false");
             System.setProperty(key, "true");
             buffer.clear();
             new JSONWire(buffer).getValueOut().bytes(new byte[]{1, 2, 3});
@@ -30,6 +41,10 @@ class JsonBinaryWriterPropertyTest extends WireTestCommon {
                 System.clearProperty(key);
             else
                 System.setProperty(key, saved);
+            if (savedEa == null)
+                System.clearProperty("chronicle.ea");
+            else
+                System.setProperty("chronicle.ea", savedEa);
             buffer.releaseLast();
         }
     }

@@ -70,7 +70,8 @@ public class JSONWire extends TextWire {
     // Flag to indicate JSONL mode is active
     private boolean jsonlMode;
 
-    private boolean tagBinary = Jvm.getBoolean("wire.json.tagBinary");
+    // Early-access fix (CORE-132): enabled by -Dchronicle.ea=true unless -Dwire.json.tagBinary=false.
+    private boolean tagBinary = Jvm.getBoolean("wire.json.tagBinary", Jvm.getBoolean("chronicle.ea"));
 
     /**
      * Controls the explicit JSON wrapper for byte values on this wire.
@@ -82,9 +83,9 @@ public class JSONWire extends TextWire {
      * {@code text()} for arguments declared as {@code Bytes}, {@code BytesStore} or another
      * {@code CharSequence} type, so those arguments are not wrapped.
      * <p>
-     * The initial setting comes from {@code wire.json.tagBinary} and defaults to {@code false}
-     * for backwards compatibility. Enable it only when all readers of the resulting records
-     * understand the {@code @!binary} wrapper.
+     * The initial setting comes from {@code wire.json.tagBinary}, falling back to
+     * {@code chronicle.ea} (Early Access); both default to {@code false} for backwards compatibility.
+     * Enable it only when all readers of the resulting records understand the {@code @!binary} wrapper.
      *
      * @param enabled whether to emit byte values with the explicit {@code @!binary} wrapper
      * @return this wire
