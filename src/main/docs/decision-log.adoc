@@ -56,7 +56,7 @@ Notes/Links ::
 ** `operational-requirements.adoc`
 ** `functional-requirements.adoc`
 
-=== [FN-008] End-of-Data Seals `enterHeader()`
+=== [FN-009] End-of-Data Seals `enterHeader()`
 
 Date :: 2026-08-20
 Context ::
