@@ -105,7 +105,9 @@ class JsonTaggedWriterTest extends WireTestCommon {
                 w.write("literalNullText").text("null");
                 w.write("after").int32(42);
             });
-            assertEquals("{\"nullTypedBytes\":null,\"nullPlainBytes\":null,\"nullStore\":null,\"nullBytesOut\":null,\"nullTextTo\":null,\"literalNullText\":\"null\",\"after\":42}", out.toString());
+            assertEquals("{\"nullTypedBytes\":null,\"nullPlainBytes\":null,\"nullStore\":null,"
+                    + "\"nullBytesOut\":null,\"nullTextTo\":null,\"literalNullText\":\"null\",\"after\":42}",
+                    out.toString());
             new JSONWire(out).getValueIn().marshallable(w -> {
                 assertNull(w.read("nullTypedBytes").bytes());
                 assertNull(w.read("nullPlainBytes").bytes());

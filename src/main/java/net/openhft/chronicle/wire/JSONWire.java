@@ -1655,7 +1655,8 @@ public class JSONWire extends TextWire {
             return readTypedObject(using, clazz, bestEffort);
         }
 
-        private <E> E readTypedObject(@Nullable E using, @Nullable Class<? extends E> clazz, boolean bestEffort) throws InvalidMarshallableException {
+        private <E> E readTypedObject(@Nullable E using, @Nullable Class<? extends E> clazz,
+                                      boolean bestEffort) throws InvalidMarshallableException {
             final StringBuilder sb = acquireStringBuilder();
             sb.setLength(0);
             readTypeDefinition(sb);
