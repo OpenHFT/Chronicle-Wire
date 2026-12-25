@@ -3,10 +3,11 @@
  */
 package net.openhft.chronicle.wire.metrics;
 
+import net.openhft.chronicle.core.time.SystemTimeProvider;
 import net.openhft.chronicle.wire.BaseEvent;
 import net.openhft.chronicle.wire.LongConversion;
+import net.openhft.chronicle.wire.NanoTimestampLongConverter;
 import net.openhft.chronicle.wire.SelfDescribingMarshallable;
-import net.openhft.chronicle.wire.ServicesTimestampLongConverter;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -46,8 +47,10 @@ public abstract class Metric<M extends Metric<M>> extends SelfDescribingMarshall
     // referenced forever, never per-event - a single text write on the wire
     private String labels;
 
-    // When this snapshot/event was taken, in ServicesTimestampLongConverter units
-    @LongConversion(ServicesTimestampLongConverter.class)
+    // When this snapshot/event was taken, in nanoseconds since the epoch. Always nanoseconds:
+    // unlike other BaseEvent types it does not follow the service.time.unit system property,
+    // so a reader in another process or another language needs no configuration to read it.
+    @LongConversion(NanoTimestampLongConverter.class)
     private long eventTime;
 
     // Aggregation window ending at eventTime; 0 for point events
@@ -363,8 +366,8 @@ public abstract class Metric<M extends Metric<M>> extends SelfDescribingMarshall
     }
 
     /**
-     * Returns the time this snapshot/event was taken, in
-     * {@link ServicesTimestampLongConverter} units.
+     * Returns the time this snapshot/event was taken, in nanoseconds since the epoch. This
+     * is always nanoseconds, whatever the {@code service.time.unit} system property says.
      *
      * @return the event time
      */
@@ -376,13 +379,23 @@ public abstract class Metric<M extends Metric<M>> extends SelfDescribingMarshall
     /**
      * Sets the time this snapshot/event was taken.
      *
-     * @param eventTime the event time, in {@link ServicesTimestampLongConverter} units
+     * @param eventTime the event time, in nanoseconds since the epoch
      * @return this instance for chaining
      */
     @Override
     public M eventTime(long eventTime) {
         this.eventTime = eventTime;
         return self();
+    }
+
+    /**
+     * Sets the event time to the current wall-clock time in nanoseconds since the epoch.
+     *
+     * @return this instance for chaining
+     */
+    @Override
+    public M eventTimeNow() {
+        return eventTime(SystemTimeProvider.CLOCK.currentTimeNanos());
     }
 
     /**

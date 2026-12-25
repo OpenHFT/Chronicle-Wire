@@ -276,9 +276,12 @@ public class MetricDtoYamlTest extends WireTestCommon {
         String text = metric.toString();
         // "count" appears too, inside the embedded MetricHistogram
         assertOnlyOwnFields(text, "histogram", "count");
-        assertTrue(text.contains("percentiles:"));
-        // worst is now derived from percentiles[last] (the 1.0 fraction); no dedicated field
-        assertFalse(text.contains("worst:"));
+        // each percentile is a named field; there is no positional array
+        assertFalse(text.contains("percentiles:"));
+        assertTrue(text.contains("p99_9:"));
+        assertTrue(text.contains("worst:"));
+        assertTrue(text.contains("bucketKeys:"));
+        assertTrue(text.contains("bucketSamples:"));
         assertTrue(text.contains("min:"));
         assertTrue(text.contains("max:"));
         assertTrue(text.contains("sum:"));
