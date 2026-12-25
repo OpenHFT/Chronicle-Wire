@@ -61,6 +61,8 @@ class EmptyBinaryDocumentTest {
                         }
                     if (metadata)
                         assertEquals(Wires.META_DATA, bytes.readInt(0));
+                    else
+                        assertEquals(callback && aligned ? 4 : 1, bytes.readInt(0));
                     wire.writeDocument(false, w -> w.write("quantity").int32(17));
                     readBoth(wire, metadata);
                 } finally {
