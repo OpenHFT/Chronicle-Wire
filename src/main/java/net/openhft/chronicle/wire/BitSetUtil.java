@@ -74,6 +74,7 @@ final class BitSetUtil {
      * @return The modified {@code using} {@link java.util.BitSet} instance.
      * @throws RuntimeException wrapping {@link IllegalAccessException} if reflective access fails.
      */
+    @SuppressWarnings("java:S3011") // Direct reflective update of BitSet internal fields is required.
     static BitSet set(final BitSet using, final long[] words) {
         try {
             int used = words.length;

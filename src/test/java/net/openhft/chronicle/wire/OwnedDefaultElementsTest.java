@@ -79,6 +79,7 @@ class OwnedDefaultElementsTest {
         return order;
     }
 
+    @SuppressWarnings("java:S3415") // EnumSet.of(Flag.ON) is expected; SHARED_FLAGS is the mutable set under test.
     private static void assertIndependent(Order first, Order second) {
         first.flags.add(Flag.OFF);
         first.legsByName.get("x").qty = 2;

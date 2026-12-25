@@ -15,14 +15,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // The unknown-method warning must report the source index in a form that can be pasted back as a queue index.
-public class UnknownMethodSourceIndexFormatTest {
+class UnknownMethodSourceIndexFormatTest {
 
     interface Api {
         void known(String s);
     }
 
     @AfterEach
-    public void clearHistory() {
+    void clearHistory() {
         MessageHistory.clear();
     }
 
@@ -68,20 +68,20 @@ public class UnknownMethodSourceIndexFormatTest {
     }
 
     @Test
-    public void sourceIndexIsPrefixedWith0x() {
+    void sourceIndexIsPrefixedWith0x() {
         String warning = warningFor(0x511600000064L);
         assertEquals("0x511600000064", indexText(warning));
         assertEquals(0x511600000064L, (long) Long.decode(indexText(warning)));
     }
 
     @Test
-    public void sourceIndexWithHexLettersDecodes() {
+    void sourceIndexWithHexLettersDecodes() {
         String warning = warningFor(0x51ab12345678L);
         assertEquals(0x51ab12345678L, (long) Long.decode(indexText(warning)));
     }
 
     @Test
-    public void warningRetainsSequenceHintAndFullIndexBits() {
+    void warningRetainsSequenceHintAndFullIndexBits() {
         String warning = warningFor(0x5116FFFFFFFFL);
         assertTrue(warning.endsWith(" from 2 at 0x5116ffffffff ~ -1"), warning);
         String highBit = warningFor(Long.MIN_VALUE + 17);

@@ -19,25 +19,25 @@ import static org.junit.jupiter.api.Assertions.*;
  * Generated class names and case-insensitive field matching must not depend on the default locale.
  * Under a Turkish locale {@code "I".toLowerCase()} is a dotless i (U+0131).
  */
-public class LocaleIndependentNamesTest {
+class LocaleIndependentNamesTest {
 
     private static final Locale TURKISH = Locale.forLanguageTag("tr-TR");
 
     private Locale saved;
 
     @BeforeEach
-    public void setTurkishLocale() {
+    void setTurkishLocale() {
         saved = Locale.getDefault();
         Locale.setDefault(TURKISH);
     }
 
     @AfterEach
-    public void restoreLocale() {
+    void restoreLocale() {
         Locale.setDefault(saved);
     }
 
     @Test
-    public void methodWriterClassNameIsAsciiUnderTurkishLocale() {
+    void methodWriterClassNameIsAsciiUnderTurkishLocale() {
         String name = new MethodWriterClassNameGenerator().getClassName(
                 Collections.singleton(TurkishListener.class), null, false, false, WireType.BINARY_LIGHT, false);
         assertEquals("LocaleIndependentNamesTestTurkishListenerBinarylightMethodWriter", name);
@@ -49,7 +49,7 @@ public class LocaleIndependentNamesTest {
     }
 
     @Test
-    public void binaryMethodWriterIsGeneratedUnderTurkishLocale() {
+    void binaryMethodWriterIsGeneratedUnderTurkishLocale() {
         Wire wire = WireType.BINARY_LIGHT.apply(Bytes.allocateElasticOnHeap());
         try {
             TurkishListener writer = wire.methodWriter(TurkishListener.class);
@@ -61,7 +61,7 @@ public class LocaleIndependentNamesTest {
     }
 
     @Test
-    public void caseInsensitiveFieldMatchUnderTurkishLocale() {
+    void caseInsensitiveFieldMatchUnderTurkishLocale() {
         // TurkishDto is used only here, so its marshaller is first built under the Turkish locale.
         WireMarshaller<?> wm = WireMarshaller.WIRE_MARSHALLER_CL.get(TurkishDto.class);
         assertTrue(wm instanceof WireMarshallerForUnexpectedFields, wm.getClass().getName());

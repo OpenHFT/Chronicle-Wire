@@ -1554,12 +1554,12 @@ public class WireMarshaller<T> {
 
         // Resolve after both marshallers are constructed. DTO types can refer to one another.
         private static final ClassLocal<FieldAccess[]> SCALAR_DEFAULT_FIELDS = ClassLocal.withInitial(type -> {
-            FieldAccess[] fields = WIRE_MARSHALLER_CL.get(type).fields;
-            for (FieldAccess field : fields) {
+            FieldAccess[] typeFields = WIRE_MARSHALLER_CL.get(type).fields;
+            for (FieldAccess field : typeFields) {
                 if (!field.field.getType().isPrimitive() && field.field.getType() != String.class)
                     return NO_FIELDS;
             }
-            return fields;
+            return typeFields;
         });
 
         private final Object defaultOwner;
@@ -1572,6 +1572,7 @@ public class WireMarshaller<T> {
         }
 
         @Override
+        @SuppressWarnings("java:S3011") // Reflective field write is required to copy marshallable defaults.
         protected void copy(Object from, Object to) throws IllegalAccessException {
             if (from != defaultOwner) {
                 super.copy(from, to);
@@ -1595,6 +1596,7 @@ public class WireMarshaller<T> {
         }
 
         @Override
+        @SuppressWarnings("java:S3011") // Reflective field write is required to clone the shared default template.
         protected void setValue(Object target, ValueIn read, boolean overwrite) throws IllegalAccessException {
             if (target != defaultOwner && field.get(target) == template)
                 field.set(target, Wires.deepCopy(template));
@@ -1881,6 +1883,7 @@ public class WireMarshaller<T> {
         }
 
         @Override
+        @SuppressWarnings("java:S3011") // Reflective field write is required to copy array fields.
         protected void copy(Object from, Object to) throws IllegalAccessException {
             if (from == to)
                 return;
@@ -1945,6 +1948,7 @@ public class WireMarshaller<T> {
         }
 
         @Override
+        @SuppressWarnings("java:S3011") // Reflective field write is required to copy byte array fields.
         protected void copy(Object from, Object to) throws IllegalAccessException {
             if (from != defaultOwner) {
                 super.copy(from, to);
@@ -1975,6 +1979,7 @@ public class WireMarshaller<T> {
         }
 
         @Override
+        @SuppressWarnings("java:S3011") // Reflective field write is required to set byte array fields.
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) throws IllegalAccessException {
             byte[] arr = (byte[]) field.get(o);
             if (read.isNull()) {
@@ -2109,15 +2114,18 @@ public class WireMarshaller<T> {
                 field.set(o, coll);
             }
 
-            if (!read.sequence(coll, addAll)) {
-                Collection defaultColl = overwrite ? null : (Collection) field.get(defaults);
-                if (defaultColl == null) {
-                    field.set(o, null);
-                } else {
-                    coll.clear();
-                    if (!defaultColl.isEmpty())
-                        coll.addAll(defaultColl);
-                }
+            if (!read.sequence(coll, addAll))
+                restoreDefaultEnumSet(o, defaults, coll, overwrite);
+        }
+
+        private void restoreDefaultEnumSet(Object o, Object defaults, EnumSet coll, boolean overwrite) throws IllegalAccessException {
+            Collection defaultColl = overwrite ? null : (Collection) field.get(defaults);
+            if (defaultColl == null) {
+                field.set(o, null);
+            } else {
+                coll.clear();
+                if (!defaultColl.isEmpty())
+                    coll.addAll(defaultColl);
             }
         }
 
@@ -2209,6 +2217,7 @@ public class WireMarshaller<T> {
         }
 
         // Fixed-size, singleton, empty, unmodifiable, and Java 9+ ImmutableCollections views reject clear or add.
+        @SuppressWarnings("java:S3011") // Reflective field write is required to replace unwritable JDK collections.
         static Collection writableCollection(Field field, Object target, Collection current,
                                              Supplier<Collection> supplier) throws IllegalAccessException {
             if (current == null || !isUnwritableJdkCollection(current.getClass()))
@@ -2386,12 +2395,16 @@ public class WireMarshaller<T> {
                 while (in2.hasNextSequenceItem())
                     c.add(in2.object(componentType));
             })) {
-                Collection defaultColl = overwrite ? null : (Collection) field.get(defaults);
-                if (defaultColl == null) {
-                    field.set(o, null);
-                } else {
-                    setDefaultValue(defaults, o);
-                }
+                restoreDefaultCollection(o, defaults, overwrite);
+            }
+        }
+
+        private void restoreDefaultCollection(Object o, Object defaults, boolean overwrite) throws IllegalAccessException {
+            Collection defaultColl = overwrite ? null : (Collection) field.get(defaults);
+            if (defaultColl == null) {
+                field.set(o, null);
+            } else {
+                setDefaultValue(defaults, o);
             }
         }
 
@@ -2500,6 +2513,7 @@ public class WireMarshaller<T> {
                 copyStringCollection(defaults, target, true);
         }
 
+        @SuppressWarnings("java:S3011") // Reflective field write is required to copy string collection fields.
         private void copyStringCollection(Object from, Object to, boolean restoringDefaults) throws IllegalAccessException {
             Collection fromColl = (Collection) field.get(from);
             if (fromColl == null) {
@@ -2534,15 +2548,18 @@ public class WireMarshaller<T> {
             } else if (!coll.isEmpty()) {
                 coll.clear();
             }
-            if (!read.sequence(coll, seqConsumer)) {
-                Collection defaultColl = overwrite ? null : (Collection) field.get(defaults);
-                if (defaultColl == null) {
-                    field.set(o, null);
-                } else {
-                    coll.clear();
-                    if (!defaultColl.isEmpty())
-                        coll.addAll(defaultColl);
-                }
+            if (!read.sequence(coll, seqConsumer))
+                restoreDefaultStringCollection(o, defaults, coll, overwrite);
+        }
+
+        private void restoreDefaultStringCollection(Object o, Object defaults, Collection coll, boolean overwrite) throws IllegalAccessException {
+            Collection defaultColl = overwrite ? null : (Collection) field.get(defaults);
+            if (defaultColl == null) {
+                field.set(o, null);
+            } else {
+                coll.clear();
+                if (!defaultColl.isEmpty())
+                    coll.addAll(defaultColl);
             }
         }
 
@@ -2574,6 +2591,7 @@ public class WireMarshaller<T> {
                 Collections.unmodifiableNavigableMap(new TreeMap<>()).getClass()
         ));
 
+        @SuppressWarnings({"java:S1168", "java:S3011"}) // Callers check for null to allocate a mutable map; reflective write replaces unwritable JDK maps.
         static Map writableMap(Field field, Object target, Map current, Supplier<Map> supplier) throws IllegalAccessException {
             if (current == null)
                 return null;
@@ -2653,6 +2671,7 @@ public class WireMarshaller<T> {
                 copyMap(defaults, target, true);
         }
 
+        @SuppressWarnings("java:S3011") // Reflective field write is required to copy map fields.
         private void copyMap(Object from, Object to, boolean restoringDefaults) throws IllegalAccessException {
             Map fromMap = (Map) field.get(from);
             if (fromMap == null) {
