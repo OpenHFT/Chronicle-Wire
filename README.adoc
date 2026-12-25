@@ -35,7 +35,9 @@ path, set the following JVM system property before building the reader:
 -DdisableCodegenFallback=true
 ----
 
-The default is `false`. A bare `-DdisableCodegenFallback` also enables refusal,
+The default is `false`, or the value of `-Dchronicle.ea` (Early Access): setting
+`-Dchronicle.ea=true` enables refusal unless `-DdisableCodegenFallback=false` is set.
+A bare `-DdisableCodegenFallback` also enables refusal,
 using `Jvm.getBoolean` semantics, including its `system.properties` loading.
 The property is read for each generation attempt, rather than fixed at class loading.
 With refusal enabled, a failed attempt throws `IllegalStateException` with the

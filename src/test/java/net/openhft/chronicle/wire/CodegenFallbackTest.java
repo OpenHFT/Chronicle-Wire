@@ -52,7 +52,7 @@ public class CodegenFallbackTest {
 
     public static void main(String[] args) throws Exception {
         String scenario = args[0];
-        boolean strict = net.openhft.chronicle.core.Jvm.getBoolean(PROPERTY);
+        boolean strict = VanillaMethodReaderBuilder.isCodegenFallbackDisabled();
         Bytes<?> bytes = Bytes.allocateElasticOnHeap();
         try {
             Wire wire = new BinaryWire(bytes);
@@ -120,6 +120,12 @@ public class CodegenFallbackTest {
         run("explicit", "true", true);
     }
 
+    @Test
+    public void earlyAccessDisablesFallbackUnlessExplicitlyEnabled() throws Exception {
+        run("source", "ea", true);
+        run("source", "ea-false", true);
+    }
+
     private static int javaVersion() {
         return Integer.parseInt(System.getProperty("java.specification.version").replace("1.", ""));
     }
@@ -141,8 +147,14 @@ public class CodegenFallbackTest {
             if (compilerAccess)
                 command.add("--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED");
         }
-        if (value != null)
+        if ("ea".equals(value)) {
+            command.add("-Dchronicle.ea=true");
+        } else if ("ea-false".equals(value)) {
+            command.add("-Dchronicle.ea=true");
+            command.add("-D" + PROPERTY + "=false");
+        } else if (value != null) {
             command.add("-D" + PROPERTY + (value.isEmpty() ? "" : "=" + value));
+        }
         command.add("-Dchronicle.analytics.disable=true");
         StringBuilder cp = new StringBuilder();
         for (String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {

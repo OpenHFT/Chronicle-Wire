@@ -172,7 +172,7 @@ public class MethodReaderInterfaceAccessTest {
         VanillaMethodReaderBuilder builder = new VanillaMethodReaderBuilder(wire);
         if (scenario.equals("helper-interceptor"))
             builder.methodReaderInterceptorReturns(new Passthrough());
-        boolean strict = Jvm.getBoolean(PROPERTY);
+        boolean strict = VanillaMethodReaderBuilder.isCodegenFallbackDisabled();
         if (strict && !scenario.equals("explicit")) {
             IllegalStateException first = assertThrows(IllegalStateException.class, () -> builder.build(receiver));
             Throwable cause = first.getCause();

@@ -29,8 +29,15 @@ public class VanillaMethodReaderBuilder implements MethodReaderBuilder {
     // System property name to disable proxy generation.
     public static final String DISABLE_READER_PROXY_CODEGEN = "disableReaderProxyCodegen";
 
-    /** Refuse implicit method-reader fallback after generation fails; false by default. */
+    /**
+     * Early-access option (CORE-96): refuse implicit method-reader fallback after generation fails.
+     * Enabled by {@code -Dchronicle.ea=true} unless {@code -DdisableCodegenFallback=false}; false otherwise.
+     */
     public static final String DISABLE_CODEGEN_FALLBACK = "disableCodegenFallback";
+
+    static boolean isCodegenFallbackDisabled() {
+        return Jvm.getBoolean(DISABLE_CODEGEN_FALLBACK, Jvm.getBoolean("chronicle.ea"));
+    }
 
     // Cache of generated reader classes keyed by name.
     private static final Map<String, Class<?>> classCache = new ConcurrentHashMap<>();
@@ -232,7 +239,7 @@ public class VanillaMethodReaderBuilder implements MethodReaderBuilder {
         if (ignoreDefaults || Jvm.getBoolean(DISABLE_READER_PROXY_CODEGEN))
             return null;
 
-        final boolean disableFallback = Jvm.getBoolean(DISABLE_CODEGEN_FALLBACK);
+        final boolean disableFallback = isCodegenFallbackDisabled();
         GenerateMethodReader generateMethodReader = new GenerateMethodReader(wireType, methodReaderInterceptorReturns, multipleNonMarshallableParamTypes, metaDataHandler, impls);
 
         String fullClassName = generateMethodReader.packageName() + "." + generateMethodReader.generatedClassName();
