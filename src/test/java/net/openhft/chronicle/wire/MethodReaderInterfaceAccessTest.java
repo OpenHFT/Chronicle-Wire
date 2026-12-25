@@ -107,63 +107,67 @@ public class MethodReaderInterfaceAccessTest {
     }
 
     @Test
-    public void privateHelperPreservesFallbackAndDiagnosesFreshAndCachedRefusal() throws Exception {
-        for (String value : new String[]{null, "false", "true", ""})
-            assertScenarioPasses("helper", value);
+    public void defaultAndStrictModesCoverAllInterfaceAccessScenarios() throws Exception {
+        // Distinct handler/interceptor classes do not collide in classCache; property is restored per scenario.
+        assertScenarioPasses("all", null);
+        assertScenarioPasses("all", "true");
     }
 
     @Test
-    public void publicMemberOfPrivateOuterIsAlsoInaccessible() throws Exception {
-        assertScenarioPasses("outer", null);
-        assertScenarioPasses("outer", "true");
+    public void falseAndBareModesPreservePrivateHelperBehaviour() throws Exception {
+        assertScenarioPasses("helper", "false");
+        assertScenarioPasses("helper", "");
     }
 
     @Test
-    public void explicitProxyRetainsPublicAndPrivateEventsInStrictMode() throws Exception {
-        assertScenarioPasses("explicit", "true");
-    }
-
-    @Test
-    public void reflectiveInterceptorPreservesPrivateEventFallback() throws Exception {
-        assertScenarioPasses("helper-interceptor", null);
-        assertScenarioPasses("helper-interceptor", "true");
-    }
-
-    @Test
-    public void accessibleInheritedDefaultChainedAndDuplicateEventsRemainGenerated() throws Exception {
-        assertScenarioPasses("contracts", null);
-        assertScenarioPasses("contracts", "true");
-    }
-
-    @Test
-    public void overloadsRemainRejectedInGeneratedAndReflectiveModes() throws Exception {
-        assertScenarioPasses("overloaded", null);
-        assertScenarioPasses("overloaded", "true");
-        assertScenarioPasses("overloaded-proxy", "true");
+    public void explicitProxyRetainsPublicAndPrivateEventsAndRejectsOverloadsInStrictMode() throws Exception {
+        assertScenarioPasses("explicit-all", "true");
     }
 
     public static void main(String[] args) {
         String scenario = args[0];
-        if (scenario.equals("explicit") || scenario.equals("overloaded-proxy"))
-            System.setProperty("disableReaderProxyCodegen", "true");
         Bytes<?> bytes = Bytes.allocateElasticOnHeap();
         try {
             Wire wire = new BinaryWire(bytes);
-            if (scenario.equals("contracts")) {
+            if (scenario.equals("explicit-all")) {
+                System.setProperty("disableReaderProxyCodegen", "true");
+                privateContracts(wire, "explicit");
+                assertOverloadedRejected(wire);
+            } else if (scenario.equals("all")) {
+                String original = System.getProperty(PROPERTY);
+                for (String sub : new String[]{"outer", "helper-interceptor", "helper"}) {
+                    try {
+                        privateContracts(wire, sub);
+                    } finally {
+                        restoreProperty(original);
+                    }
+                }
+                assertOverloadedRejected(wire);
+                // Inaccessible interfaces must not prevent unrelated generated readers from working.
                 publicContracts(wire);
-            } else if (scenario.startsWith("overloaded")) {
-                VanillaMethodReaderBuilder builder = new VanillaMethodReaderBuilder(wire);
-                OverloadedReceiver receiver = new OverloadedReceiver();
-                IllegalStateException failure = assertThrows(IllegalStateException.class,
-                        () -> builder.build(receiver));
-                assertTrue(failure.toString(), causeContains(failure, "does not support overloaded methods"));
             } else {
                 privateContracts(wire, scenario);
+                publicContracts(wire);
             }
             System.out.println("CHECK_PASSED");
         } finally {
             bytes.releaseLast();
         }
+    }
+
+    private static void assertOverloadedRejected(Wire wire) {
+        VanillaMethodReaderBuilder builder = new VanillaMethodReaderBuilder(wire);
+        OverloadedReceiver receiver = new OverloadedReceiver();
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> builder.build(receiver));
+        assertTrue(failure.toString(), causeContains(failure, "does not support overloaded methods"));
+    }
+
+    private static void restoreProperty(String original) {
+        if (original == null)
+            System.clearProperty(PROPERTY);
+        else
+            System.setProperty(PROPERTY, original);
     }
 
     private static void privateContracts(Wire wire, String scenario) {
@@ -204,9 +208,6 @@ public class MethodReaderInterfaceAccessTest {
                 assertNull(cached.getCause());
             }
         }
-        // An inaccessible interface must not prevent unrelated generated readers from working.
-        if (!scenario.equals("explicit"))
-            publicContracts(wire);
     }
 
     private static void publicContracts(Wire wire) {

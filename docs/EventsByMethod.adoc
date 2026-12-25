@@ -50,9 +50,9 @@ and type. Package-private interfaces in the same generated package remain usable
 
 By default an unsuccessful generation falls back to reflection, which can still
 dispatch methods from those private interfaces. To require generation, use
-`-DdisableCodegenFallback=true` (or `-Dchronicle.ea=true` for Early Access, unless
-`-DdisableCodegenFallback=false`) and assert the selected reader implementation in tests.
-This option exposes the validation failure without silently dropping those methods.
+`-DdisableCodegenFallback=true` (see xref:systemProperties.adoc[System Properties Guide]
+for `chronicle.ea` and cached-failure behaviour) and assert the selected reader
+implementation in tests.
 Inherited, default and chained methods remain eligible; unsupported overloads still
 fail rather than selecting an arbitrary event signature.
 

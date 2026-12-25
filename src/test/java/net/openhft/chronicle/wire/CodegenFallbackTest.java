@@ -58,11 +58,27 @@ public class CodegenFallbackTest {
             Wire wire = new BinaryWire(bytes);
             Receiver receiver = new Receiver();
             VanillaMethodReaderBuilder builder = new VanillaMethodReaderBuilder(wire);
+            if (scenario.equals("explicit-and-valid")) {
+                // Explicit proxy skips classCache, so valid generation can run next in the same JVM.
+                System.setProperty("disableReaderProxyCodegen", "true");
+                try (MethodReader reader = builder.build(receiver)) {
+                    assertTrue(reader instanceof VanillaMethodReader);
+                    wire.writeDocument(false, w -> w.write("event").int32(7));
+                    assertTrue(reader.readOne());
+                    assertEquals(7, receiver.value);
+                }
+                System.clearProperty("disableReaderProxyCodegen");
+                try (MethodReader good = new VanillaMethodReaderBuilder(wire).build(receiver)) {
+                    assertTrue(good instanceof AbstractGeneratedMethodReader);
+                    wire.writeDocument(false, w -> w.write("event").int32(8));
+                    assertTrue(good.readOne());
+                    assertEquals(8, receiver.value);
+                }
+                System.out.println("CHECK_PASSED");
+                return;
+            }
             if (scenario.equals("source"))
                 builder.methodReaderInterceptorReturns(new InvalidSource());
-            boolean explicit = scenario.equals("explicit");
-            if (explicit)
-                System.setProperty("disableReaderProxyCodegen", "true");
             boolean fails = scenario.equals("source") || scenario.equals("access");
             if (fails && strict) {
                 IllegalStateException first = assertThrows(IllegalStateException.class, () -> builder.build(receiver));
@@ -73,7 +89,7 @@ public class CodegenFallbackTest {
                 assertTrue(cached.getMessage(), cached.getMessage().contains("previously"));
             } else {
                 try (MethodReader reader = builder.build(receiver)) {
-                    assertEquals(fails || explicit, reader instanceof VanillaMethodReader);
+                    assertEquals(fails, reader instanceof VanillaMethodReader);
                     wire.writeDocument(false, w -> w.write("event").int32(7));
                     assertTrue(reader.readOne());
                     assertEquals(7, receiver.value);
@@ -111,13 +127,8 @@ public class CodegenFallbackTest {
     }
 
     @Test
-    public void validGenerationWorksWithFallbackDisabled() throws Exception {
-        run("valid", "true", true);
-    }
-
-    @Test
-    public void explicitlyRequestedProxyStillWorks() throws Exception {
-        run("explicit", "true", true);
+    public void validGenerationAndExplicitProxyWorkWithFallbackDisabled() throws Exception {
+        run("explicit-and-valid", "true", true);
     }
 
     @Test
