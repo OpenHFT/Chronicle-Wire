@@ -111,7 +111,8 @@ public class FileMarshallableOut implements MarshallableOut {
                 return rawPath;
             return new File(new URI("file", null, decoded, null)).getPath();
         } catch (URISyntaxException | IllegalArgumentException e) {
-            return rawPath;
+            // File normalises the leading slash in /C:/... on Windows even for raw spaces.
+            return new File(rawPath).getPath();
         }
     }
 
