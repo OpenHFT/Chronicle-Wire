@@ -22,6 +22,7 @@ enum TextStopCharTesters implements StopCharTester {
      * <p>
      * This tester checks if a character is considered to be a termination
      * point based on Java identifier rules, but with a few exceptions.
+     * A negative code, as returned by {@code peekCode()} at the end of input, is a stop.
      */
     END_OF_TYPE {
         @NotNull
@@ -30,7 +31,7 @@ enum TextStopCharTesters implements StopCharTester {
 
         @Override
         public boolean isStopChar(int characterCode) {
-            return characterCode >= eowLength || eow.get(characterCode);
+            return characterCode < 0 || characterCode >= eowLength || eow.get(characterCode);
         }
     },
     END_OF_TEXT {

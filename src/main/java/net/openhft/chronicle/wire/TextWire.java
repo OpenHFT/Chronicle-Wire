@@ -61,6 +61,9 @@ public class TextWire extends YamlWireOut<TextWire> {
     static final ThreadLocal<WeakReference<StopCharTester>> ESCAPED_SINGLE_QUOTES = new ThreadLocal<>();//ThreadLocal.withInitial(() -> StopCharTesters.SINGLE_QUOTES.escaping());
     static final ThreadLocal<WeakReference<StopCharTester>> ESCAPED_END_OF_TEXT = new ThreadLocal<>();// ThreadLocal.withInitial(() -> TextStopCharsTesters.END_OF_TEXT.escaping());
     static final ThreadLocal<WeakReference<StopCharsTester>> STRICT_ESCAPED_END_OF_TEXT = new ThreadLocal<>();// ThreadLocal.withInitial(() -> TextStopCharsTesters.END_OF_TEXT.escaping());
+    // Per-thread reusable cache holding a WeakReference so entries can be reclaimed on GC
+    @SuppressWarnings("java:S5164")
+    private static final ThreadLocal<WeakReference<StopCharsTester>> ESCAPED_END_EVENT_NAME = new ThreadLocal<>();
     static final Pattern REGX_PATTERN = Pattern.compile("\\.|\\$");
 
     // Suppliers for various stop char testers.
@@ -187,13 +190,19 @@ public class TextWire extends YamlWireOut<TextWire> {
      * For instance, "\\n" is converted to a newline character, "\\t" to a tab, etc.
      * This method modifies the given sequence directly and adjusts its length if needed.
      *
+     * A <code>&#92;U</code> escape takes eight hexadecimal digits, and a code point above U+FFFF is decoded as a surrogate pair.
+     *
      * @param sb A {@link CharSequence} that is also an {@link Appendable}, containing potentially escaped sequences.
      *           This sequence will be modified directly.
+     *
+     * @throws IORuntimeException if a <code>&#92;x</code>, <code>&#92;u</code> or <code>&#92;U</code> escape is not followed by two, four or
+     *                            eight hexadecimal digits, or a <code>&#92;U</code> escape is above U+10FFFF
      */
     public static <ACS extends Appendable & CharSequence> void unescape(@NotNull ACS sb) {
         int end = 0;
         int length = sb.length();
-        for (int i = 0; i < length; i++) {
+        int i = 0;
+        while (i < length) {
             char ch = sb.charAt(i);
             // Check if the character is an escape character and if there's a character after it
             if (ch == '\\' && i < length - 1) {
@@ -240,28 +249,82 @@ public class TextWire extends YamlWireOut<TextWire> {
                         ch = 0x2029;
                         break;
                     case 'x':
-                        ch = (char)
-                                (Character.getNumericValue(sb.charAt(++i)) * 16 +
-                                        Character.getNumericValue(sb.charAt(++i)));
+                        ch = hexEscape(sb, i + 1, 2);
+                        i += 2;
                         break;
                     case 'u':
-                        ch = (char)
-                                (Character.getNumericValue(sb.charAt(++i)) * 4096 +
-                                        Character.getNumericValue(sb.charAt(++i)) * 256 +
-                                        Character.getNumericValue(sb.charAt(++i)) * 16 +
-                                        Character.getNumericValue(sb.charAt(++i)));
+                        ch = hexEscape(sb, i + 1, 4);
+                        i += 4;
                         break;
+                    case 'U': {
+                        int cp = codePointEscape(sb, i + 1);
+                        i += 8;
+                        if (Character.isSupplementaryCodePoint(cp)) {
+                            // ten characters of escape become at most two, so the output never overtakes the input
+                            AppendableUtil.setCharAt(sb, end++, Character.highSurrogate(cp));
+                            ch = Character.lowSurrogate(cp);
+                        } else {
+                            ch = (char) cp;
+                        }
+                        break;
+                    }
                     default:
                         ch = ch3;
                 }
             }
             // Set the unescaped character into the sequence
             AppendableUtil.setCharAt(sb, end++, ch);
+            i++;
         }
         // Validate the length consistency after unescaping
         if (length != sb.length())
             throw new IllegalStateException("Length changed from " + length + " to " + sb.length() + " for " + sb);
         AppendableUtil.setLength(sb, end);
+    }
+
+    /**
+     * Decodes the hexadecimal digits of a <code>&#92;x</code> or <code>&#92;u</code> escape.
+     *
+     * @param cs     the text holding the escape
+     * @param start  the index of the first digit
+     * @param digits the number of digits required, 2 or 4
+     * @return the decoded character
+     * @throws IORuntimeException if there are fewer than {@code digits} characters left, or one of them is not an ASCII hexadecimal digit
+     */
+    static char hexEscape(@NotNull CharSequence cs, int start, int digits) {
+        return (char) hexValue(cs, start, digits);
+    }
+
+    /**
+     * Decodes the eight hexadecimal digits of a <code>&#92;U</code> escape.
+     *
+     * @param cs    the text holding the escape
+     * @param start the index of the first digit
+     * @return the decoded code point, at most U+10FFFF
+     * @throws IORuntimeException if there are fewer than eight characters left, one of them is not an ASCII hexadecimal digit,
+     *                            or the value is above U+10FFFF
+     */
+    static int codePointEscape(@NotNull CharSequence cs, int start) {
+        int cp = hexValue(cs, start, 8);
+        // values of 0x80000000 and above are negative here
+        if (!Character.isValidCodePoint(cp))
+            throw new IORuntimeException("Invalid escape, 0x" + Integer.toHexString(cp) + " is above U+10FFFF at index " + start);
+        return cp;
+    }
+
+    private static int hexValue(@NotNull CharSequence cs, int start, int digits) {
+        if (start + digits > cs.length())
+            throw new IORuntimeException("Invalid escape, expected " + digits + " hex digits at index " + start);
+        int value = 0;
+        for (int i = start; i < start + digits; i++) {
+            char c = cs.charAt(i);
+            // Character.digit also accepts non-ASCII digits, such as full-width ones, so check the range first.
+            int d = c < 128 ? Character.digit(c, 16) : -1;
+            if (d < 0)
+                throw new IORuntimeException("Invalid escape, '" + c + "' is not a hex digit at index " + i);
+            value = value * 16 + d;
+        }
+        return value;
     }
 
     /**
@@ -549,21 +612,8 @@ public class TextWire extends YamlWireOut<TextWire> {
                 consumePadding();
                 ch = peekCode();
             }
-            if (ch == '"') {
-                bytes.readSkip(1);
-
-                parseUntil(sb, getEscapingQuotes());
-
-                consumePadding();
-                ch = readCode();
-                if (ch != ':')
-                    throw new UnsupportedOperationException("Expected a : at " + bytes.toDebugString() + " was " + (char) ch);
-
-            } else if (ch == '\'') {
-                bytes.readSkip(1);
-
-                parseUntil(sb, getEscapingSingleQuotes());
-
+            if (ch == '"' || ch == '\'') {
+                readQuotedName(sb, (char) ch);
                 consumePadding();
                 ch = readCode();
                 if (ch != ':')
@@ -630,11 +680,7 @@ public class TextWire extends YamlWireOut<TextWire> {
                 return valueIn.object(expectedClass);
 
             } else if (ch == '"' || ch == '\'') {
-                bytes.readSkip(1);
-
-                final StopCharTester escapingQuotes = ch == '"' ? getEscapingQuotes() : getEscapingSingleQuotes();
-                parseUntil(sb, escapingQuotes);
-
+                readQuotedName(sb, (char) ch);
                 consumePadding(1);
                 ch = readCode();
                 if (ch != ':')
@@ -646,6 +692,8 @@ public class TextWire extends YamlWireOut<TextWire> {
 
             } else {
                 parseUntil(sb, getEscapingEndOfText());
+                // as in readField, drop whitespace between an unquoted key and its ':'
+                trimTheEnd(sb);
             }
             unescape(sb);
         } catch (BufferUnderflowException e) {
@@ -708,7 +756,7 @@ public class TextWire extends YamlWireOut<TextWire> {
 
     @NotNull
     protected StopCharsTester getEscapingEndEventName() {
-        StopCharsTester escaping = ThreadLocalHelper.getTL(STRICT_ESCAPED_END_OF_TEXT, END_EVENT_NAME_ESCAPING);
+        StopCharsTester escaping = ThreadLocalHelper.getTL(ESCAPED_END_EVENT_NAME, END_EVENT_NAME_ESCAPING);
 
         // Reset the stop characters tester to stop at space characters.
         escaping.isStopChar(' ', ' ');
@@ -1112,6 +1160,58 @@ public class TextWire extends YamlWireOut<TextWire> {
         }
     }
 
+    private void readQuotedName(StringBuilder name, char quote) {
+        bytes.readSkip(1);
+        long start = bytes.readPosition();
+        try {
+            parseUntil(name, quote == '"' ? getEscapingQuotes() : getEscapingSingleQuotes());
+        } catch (UTFDataFormatRuntimeException e) {
+            throw classifyQuotedReadFailure(quote, start, e);
+        }
+        requireClosingQuote(start, quote);
+    }
+
+    private void requireClosingQuote(long start, char quote) {
+        long end = bytes.readPosition();
+        if (end <= start || bytes.readUnsignedByte(end - 1) != quote || isEscaped(start, end - 1))
+            throw new IORuntimeException(quoteDiagnostic(quote, start));
+    }
+
+    private RuntimeException classifyQuotedReadFailure(char quote, long start, UTFDataFormatRuntimeException failure) {
+        if (hasClosingQuote(start, bytes.readLimit(), quote))
+            return failure;
+        return new IORuntimeException(quoteDiagnostic(quote, start), failure);
+    }
+
+    private static String quoteDiagnostic(char quote, long start) {
+        return "Unterminated " + quote + " quoted string starting at " + (start - 1);
+    }
+
+    /**
+     * @return true if the byte at {@code offset} follows an odd number of backslashes after {@code start}
+     */
+    private boolean isEscaped(long start, long offset) {
+        boolean escaped = false;
+        for (long i = offset - 1; i >= start && bytes.readUnsignedByte(i) == '\\'; i--)
+            escaped = !escaped;
+        return escaped;
+    }
+
+    private boolean hasClosingQuote(long start, long limit, char quote) {
+        long i = start;
+        while (i < limit) {
+            int ch = bytes.readUnsignedByte(i);
+            if (ch == '\\') {
+                i += 2;
+            } else if (ch == quote || ch == 0) {
+                return ch == quote;
+            } else {
+                i++;
+            }
+        }
+        return false;
+    }
+
     /**
      * Reads and returns an object from the current position in the bytes stream.
      * Any padding and document start metadata are consumed before attempting to read the object.
@@ -1427,11 +1527,11 @@ public class TextWire extends YamlWireOut<TextWire> {
 
                 }
                 case '"':
-                    readText(destination, getEscapingQuotes());
+                    readText(destination, getEscapingQuotes(), '"');
                     break;
 
                 case '\'':
-                    readText(destination, getEscapingSingleQuotes());
+                    readText(destination, getEscapingSingleQuotes(), '\'');
                     break;
 
                 case '!': {
@@ -1499,7 +1599,7 @@ public class TextWire extends YamlWireOut<TextWire> {
 
             // Peek the previous character and revert position if it's an end character (e.g., ',', ']', '}')
             int prev = peekBack();
-            if (END_CHARS.get(prev))
+            if (prev >= 0 && END_CHARS.get(prev))
                 bytes.readSkip(-1);
             return ret;
         }
@@ -1534,15 +1634,23 @@ public class TextWire extends YamlWireOut<TextWire> {
          * Helper used by {@link #textTo0(Appendable)} to read text delimited by
          * {@code quotes}. The surrounding quote is skipped, the body parsed and
          * unescaped, then any trailing padding is consumed.
+         *
+         * @throws IORuntimeException if the input ends before the closing {@code quote}
          */
-        private <ACS extends Appendable & CharSequence> void readText(@NotNull ACS destination, @NotNull StopCharTester quotes) {
+        private <A extends Appendable & CharSequence> void readText(@NotNull A destination, @NotNull StopCharTester quotes, char quote) {
             // Skip the initial quote (either ' or ")
             bytes.readSkip(1);
+            final long start = bytes.readPosition();
             // Read the content based on the character encoding being used
-            if (use8bit)
-                bytes.parse8bit(destination, quotes);  // Parse using 8-bit encoding
-            else
-                bytes.parseUtf8(destination, quotes);  // Parse using UTF-8 encoding
+            try {
+                if (use8bit)
+                    bytes.parse8bit(destination, quotes);  // Parse using 8-bit encoding
+                else
+                    bytes.parseUtf8(destination, quotes);  // Parse using UTF-8 encoding
+            } catch (UTFDataFormatRuntimeException e) {
+                throw classifyQuotedReadFailure(quote, start, e);
+            }
+            requireClosingQuote(start, quote);
             // Unescape any escape sequences found in the content
             unescape(destination);
             // Consume any padding characters (e.g. whitespace)
@@ -1708,6 +1816,12 @@ public class TextWire extends YamlWireOut<TextWire> {
         protected void consumeAny() {
             consumePadding();
             int code = peekCode();
+            while (code == '!') {
+                if (consumeTypePrefix())
+                    return;
+                consumePadding();
+                code = peekCode();
+            }
             switch (code) {
                 case '$': {
                     // Skip the '$' character
@@ -1741,32 +1855,37 @@ public class TextWire extends YamlWireOut<TextWire> {
                         consumeAny();
                     }
                     break;
-                case '!':
-                    // Consume a type annotation (e.g., !int)
-                    consumeType2();
-                    break;
-
                 case '"':
                 case '\'':
                 default:
-                    // Consume any other value
-                    consumeValue();
-                    // Skip any trailing whitespace or padding
-                    while (peekBack() <= ' ' && bytes.readPosition() >= 0)
-                        bytes.readSkip(-1);
-                    // Check for comma separator, if present skip it
-                    if (peekBack() == ',') {
-                        bytes.readSkip(-1);
-                        break;
-                    }
-                    // Consume any padding after the value
-                    consumePadding();
-                    // Check for a key-value separator and consume the associated value if present
-                    if (peekCode() == ':' && isASeparator(peekCodeNext())) {
-                        readCode();
-                        consumeAny();
-                    }
+                    consumeScalarAndValue();
                     break;
+            }
+        }
+
+        private void consumeScalarAndValue() {
+            // Consume any other value
+            long valueStart = bytes.readPosition();
+            consumeValue();
+            // Skip any trailing whitespace or padding
+            // peekBack() returns -1 at the start of the readable window
+            int pb;
+            while ((pb = peekBack()) >= 0 && pb <= ' ')
+                bytes.readSkip(-1);
+            // A control character can end an empty value. Trimming must not move back into the
+            // previous field, or a caller that skips fields never reaches the end of the input.
+            if (bytes.readPosition() < valueStart) {
+                bytes.readPosition(valueStart);
+            } else if (peekBack() == ',') { // Check for comma separator, if present skip it
+                bytes.readSkip(-1);
+                return;
+            }
+            // Consume any padding after the value
+            consumePadding();
+            // Check for a key-value separator and consume the associated value if present
+            if (peekCode() == ':' && isASeparator(peekCodeNext())) {
+                readCode();
+                consumeAny();
             }
         }
 
@@ -1781,9 +1900,9 @@ public class TextWire extends YamlWireOut<TextWire> {
         }
 
         /**
-         * Consumes the type annotation (e.g., `!type`) in the text format.
+         * @return true when the annotation itself is the value (a type literal)
          */
-        private void consumeType2() {
+        private boolean consumeTypePrefix() {
             // Skip the '!' character which indicates the start of a type annotation
             bytes.readSkip(1);
 
@@ -1800,9 +1919,7 @@ public class TextWire extends YamlWireOut<TextWire> {
             if (peekCode() == ';')
                 bytes.readSkip(1);
 
-            // If the TYPE_STR was not matched earlier, consume any subsequent characters
-            if (!type)
-                consumeAny();
+            return type;
         }
 
         /**
@@ -2766,8 +2883,8 @@ public class TextWire extends YamlWireOut<TextWire> {
             // Peek at the previous character without changing the read position.
             int ch = peekBack();
 
-            // Check if the character is one of the defined end characters.
-            if (END_CHARS.get(ch))
+            // Check if the character is one of the defined end characters; -1 means nothing precedes it.
+            if (ch >= 0 && END_CHARS.get(ch))
                 // Move the read position back by one byte.
                 bytes.readSkip(-1);
         }
@@ -2923,9 +3040,7 @@ public class TextWire extends YamlWireOut<TextWire> {
                 case '!':
                     return object(reusableInstance, type);
                 case '-':
-                    if (peekCodeNext() == ' ')
-                        return readList(indentation(), null);
-                    return valueIn.readNumber();
+                    return readDashValue();
                 case '[':
                     return readSequence(strategy.type());
                 case '{':
@@ -2971,6 +3086,45 @@ public class TextWire extends YamlWireOut<TextWire> {
                 default:
                     return text;
             }
+        }
+
+        @Nullable
+        private Object readDashValue() throws InvalidMarshallableException {
+            int next = peekCodeNext();
+            if (next == ' ' || next == '\t' || next == '\r' || next == '\n') {
+                if (dashStartsLine())
+                    return readList(indentation(), null);
+                if (dashEndsLine()) {
+                    readCode();
+                    return "-";
+                }
+                if (next == ' ')
+                    return readList(indentation(), null);
+            }
+            return valueIn.readNumber();
+        }
+
+        private boolean dashStartsLine() {
+            long start = Math.max(lineStart, bytes.start());
+            long pos = bytes.readPosition();
+            while (pos > start) {
+                pos--;
+                int ch = bytes.readUnsignedByte(pos);
+                if (ch != ' ' && ch != '\t')
+                    return false;
+            }
+            return true;
+        }
+
+        private boolean dashEndsLine() {
+            for (long pos = bytes.readPosition() + 1; pos < bytes.readLimit(); pos++) {
+                int ch = bytes.readUnsignedByte(pos);
+                if (ch == '\r' || ch == '\n')
+                    return true;
+                if (ch != ' ' && ch != '\t')
+                    return false;
+            }
+            return true;
         }
 
         /**

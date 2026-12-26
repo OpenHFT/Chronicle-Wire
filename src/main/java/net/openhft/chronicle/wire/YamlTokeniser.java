@@ -6,6 +6,7 @@ package net.openhft.chronicle.wire;
 import net.openhft.chronicle.bytes.Bytes;
 import net.openhft.chronicle.bytes.BytesIn;
 import net.openhft.chronicle.bytes.BytesStore;
+import net.openhft.chronicle.core.io.IORuntimeException;
 import net.openhft.chronicle.core.pool.StringBuilderPool;
 import net.openhft.chronicle.core.scoped.ScopedResource;
 import net.openhft.chronicle.core.scoped.ScopedResourcePool;
@@ -294,13 +295,14 @@ public class YamlTokeniser {
             case '&':
                 if (in.peekUnsignedByte() > ' ') {
                     readWord();
-                    return YamlToken.ANCHOR;
+                    // an anchored or aliased item opens a flow sequence entry, as TEXT and TAG do
+                    return seq(YamlToken.ANCHOR);
                 }
                 break;
             case '*':
                 if (in.peekUnsignedByte() > ' ') {
                     readWord();
-                    return YamlToken.ALIAS;
+                    return seq(YamlToken.ALIAS);
                 }
                 break;
             case '|':
@@ -316,12 +318,15 @@ public class YamlTokeniser {
                 }
                 break;
             case '%':
-                readDirective();
-                return YamlToken.DIRECTIVE;
+                if (indent2 == 0 && context() == YamlToken.STREAM_START) {
+                    readDirective();
+                    return YamlToken.DIRECTIVE;
+                }
+                break;
             case '@':
             case '`':
-                readReserved();
-                return seq(YamlToken.RESERVED);
+                throw new UnsupportedOperationException("Reserved indicator '" + (char) ch
+                        + "' at position " + (in.readPosition() - 1) + " must be quoted");
             case '!':
                 readWord();
                 push(seq(YamlToken.TAG));
@@ -437,6 +442,10 @@ public class YamlTokeniser {
         return popPushed();
     }
 
+    private IORuntimeException unterminatedQuote() {
+        return new IORuntimeException("Unterminated " + blockQuote + " quoted string starting at " + (blockStart - 1));
+    }
+
     /**
      * Handles YAML flow constructs such as sequences and maps.
      * This method manages the context and the stack of tokens accordingly.
@@ -458,14 +467,6 @@ public class YamlTokeniser {
         if (flowDepth > contextSize())
             flowDepth = contextSize();
         return popPushed();
-    }
-
-    /**
-     * Placeholder method to handle reserved YAML constructs.
-     * Currently, this operation is unsupported.
-     */
-    private void readReserved() {
-        throw new UnsupportedOperationException();
     }
 
     /**
@@ -535,10 +536,10 @@ public class YamlTokeniser {
             if (ch == '\r' || ch == '\n') {
                 // Reached end of line, update buffer and handle indentation.
                 unreadLast();
-                if (withNewLines)
-                    readNewline();
                 long length = in.readPosition() - start;
                 temp.write((BytesStore<?, ?>) in, start, length);
+                if (withNewLines)
+                    appendNormalisedNewlines(temp);
 
                 readIndent();
                 int indent3 = Math.toIntExact(in.readPosition() - lineStart);
@@ -590,6 +591,32 @@ public class YamlTokeniser {
 
             in.readSkip(1); // Consume the character.
             lineStart = in.readPosition(); // Update the lineStart marker.
+        }
+    }
+
+    /**
+     * Consumes the same control characters as {@link #readNewline()}, appending them to {@code temp}
+     * with each line break ({@code "\r\n"}, {@code "\n"} or a lone {@code "\r"}) normalised to a
+     * single {@code '\n'}, as YAML 1.2 section 5.4 requires for scalar content.
+     * Other control characters are appended unchanged.
+     *
+     * @param temp the buffer receiving the literal scalar content
+     */
+    private void appendNormalisedNewlines(Bytes<?> temp) {
+        while (true) {
+            int ch = in.peekUnsignedByte();
+            if (ch < 0 || ch >= ' ')
+                break;
+
+            in.readSkip(1);
+            if (ch == '\r') {
+                if (in.peekUnsignedByte() == '\n')
+                    in.readSkip(1);
+                temp.writeUnsignedByte('\n');
+            } else {
+                temp.writeUnsignedByte(ch);
+            }
+            lineStart = in.readPosition();
         }
     }
 
@@ -730,13 +757,14 @@ public class YamlTokeniser {
      * Reads a word from the input stream, handling quoted values.
      */
     private void readWord() {
-        blockStart = in.readPosition(); // Mark the start of the word.
+        blockStart = blockEnd = in.readPosition(); // Mark the start of the word, which may be empty.
         boolean isQuote = in.peekUnsignedByte() == '<'; // Check if the word starts with a '<'.
         int ch = in.readUnsignedByte(); // Read the next character.
         do {
             // Check if the character is a special YAML character or whitespace.
             if (ch <= ' ' || (!isQuote && ",{}:?'\"#".indexOf(ch) >= 0)) {
-                unreadLast(); // Move back if the character is special.
+                if (ch >= 0)
+                    unreadLast(); // Move back if the character is special. The end of the input was not read.
                 break;
             }
             blockEnd = in.readPosition(); // Mark the end of the word.
@@ -867,9 +895,10 @@ public class YamlTokeniser {
             }
             // Throw an exception if the end of input is reached without finding the closing quote.
             if (ch < 0) {
-                throw new IllegalStateException("Unterminated quotes " + in.subBytes(blockStart - 1, in.readPosition()));
+                throw unterminatedQuote();
             }
         }
+        throw unterminatedQuote();
     }
 
     /**
@@ -894,9 +923,10 @@ public class YamlTokeniser {
             }
             // Throw an exception if the end of input is reached without finding the closing quote.
             if (ch < 0) {
-                throw new IllegalStateException("Unterminated quotes " + in.subBytes(blockStart - 1, in.readPosition()));
+                throw unterminatedQuote();
             }
         }
+        throw unterminatedQuote();
     }
 
     /**

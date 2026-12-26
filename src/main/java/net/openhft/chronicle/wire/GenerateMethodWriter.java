@@ -69,6 +69,9 @@ public class GenerateMethodWriter {
     // Constant for the ValueOut class's simple name
     private static final String VALUE_OUT = ValueOut.class.getSimpleName();
 
+    // Constant variable name for ValueOut in generated method writer code
+    private static final String VALUE_OUT_VAR = "_valueOut_";
+
     // Constant for the Closeable class's simple name
     private static final String CLOSEABLE = Closeable.class.getSimpleName();
 
@@ -812,13 +815,20 @@ public class GenerateMethodWriter {
             final String name = longConversion != null ? longConversion.value().getName() : "";
 
             // Append appropriate value to the body based on parameter type and annotations
-            if (!name.isEmpty() && (WireType.TEXT == wireType || WireType.YAML == wireType))
-                body.append(format("_valueOut_.rawText(%s.INSTANCE.asText(%s));\n", name, p.getName()));
-            else if (p.getType().isPrimitive() || CharSequence.class.isAssignableFrom(p.getType())) {
+            if (!name.isEmpty() && (WireType.TEXT == wireType || WireType.YAML == wireType)) {
+                String out = multipleArgs ? "_v_" : VALUE_OUT_VAR;
+                String text = "_converted" + j + "_";
+                body.append("CharSequence ").append(text).append(" = ").append(name)
+                        .append(".INSTANCE.asText(").append(p.getName()).append(");\n");
+                body.append("if (").append(name).append(".INSTANCE.allSafeChars() && ").append(text).append(".length() > 0) ")
+                        .append(out).append(".rawText(").append(text).append(");\n");
+                body.append("else ").append(out).append(".text(").append(text).append(");\n");
+            } else if (p.getType().isPrimitive() || CharSequence.class.isAssignableFrom(p.getType())) {
                 if (longConversion != null && (p.getType() == long.class || CharSequence.class.isAssignableFrom(p.getType())))
-                    body.append(format("%s.writeLong(%s.INSTANCE, %s);\n", multipleArgs ? "_v_" : "_valueOut_", longConversion.value().getName(), p.getName()));
+                    body.append(format("%s.writeLong(%s.INSTANCE, %s);\n",
+                            multipleArgs ? "_v_" : VALUE_OUT_VAR, longConversion.value().getName(), p.getName()));
                 else
-                    body.append(format("%s.%s(%s);\n", multipleArgs ? "_v_" : "_valueOut_", toString(erase(parameterTypes[j])), p.getName()));
+                    body.append(format("%s.%s(%s);\n", multipleArgs ? "_v_" : VALUE_OUT_VAR, toString(erase(parameterTypes[j])), p.getName()));
             } else
                 writeValue(dm, erase(parameterTypes[j]), body, startJ, p);
         }
@@ -841,7 +851,7 @@ public class GenerateMethodWriter {
         final String name = p.getName();
         String className = type.getTypeName().replace('$', '.');
 
-        final String vOut = dm.getParameterCount() > startJ + 1 ? "_v_" : "_valueOut_";
+        final String vOut = dm.getParameterCount() > startJ + 1 ? "_v_" : VALUE_OUT_VAR;
         String after = "";
 
         if (verboseTypes) {
