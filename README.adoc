@@ -793,7 +793,36 @@ class Data implements Marshallable {
 
 == Wire type implementation details
 
+=== GregorianCalendar in TEXT and BINARY
+
+`wire.write("date").object(calendar)` writes a `GregorianCalendar` as a zoned date-time.
+Reading the field with `wire.read("date").object(GregorianCalendar.class)` recovers the instant and the standard zone ID.
+The scalar omits the Gregorian cutover, first day of the week, minimum days in the first week and leniency.
+The reader reconstructs a proleptic Gregorian calendar with ISO week rules (Monday and four days).
+
+For example, 1 March 1500 in a UTC calendar with the standard Julian-to-Gregorian cutover reads back as 11 March 1500 at the same instant.
+An application that needs the original civil date or custom week rules must persist the relevant calendar settings separately.
+
 === JSONWire
+
+==== Byte values
+
+By default a `byte[]`, or a `Bytes` or `BytesStore` holding binary data, is written as an untagged Base64 string such as `"AQID/w=="`.
+A reader cannot tell this from ordinary text, so it returns the characters of the string, even when the target is a `byte[]`.
+The application must decode them.
+
+With `useTypes(true)` or `tagBinary(true)` the value is written as `{"@!binary":"AQID/w=="}` and reads back as the original bytes.
+A reader without `useTypes(true)` returns this wrapper as a map when the target type is `Object`.
+
+Arguments of a generated method writer are an exception.
+Whatever the settings, an argument declared as `Bytes` or `BytesStore` is written with `text()`, as a plain string with one character for each byte.
+A method reader for the same interface recovers the original bytes from it, and also accepts the wrapper.
+A `Bytes` passed to an argument declared as another `CharSequence` type is also written as plain text.
+Arguments declared as `byte[]` or `Object`, and the byte fields of a DTO argument, follow the rules above.
+
+Set `tagBinary(true)`, or the system property `wire.json.tagBinary`, only when every reader understands the wrapper.
+Early Access (`-Dchronicle.ea=true`) enables `wire.json.tagBinary` by default unless `-Dwire.json.tagBinary=false` (or `tagBinary(false)`) is set.
+Wire 2026.12 and earlier can return its text as the value.
 
 ==== Handling of special floating point values such as Double.NaN
 
