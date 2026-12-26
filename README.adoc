@@ -24,6 +24,14 @@ Chronicle Wire is a high-performance, zero-GC serialisation library built on top
 It abstracts the underlying wire format, letting you use human readable text or compact binary interchangeably while retaining a common API.
 Typical use cases include configuration files, persistence of in-memory state, and extremely fast IPC between JVMs.
 
+== Refusing method-reader code-generation fallback
+
+By default, a failed method-reader compilation logs a warning and falls back to a reflective reader.
+Set `-DdisableCodegenFallback=true` (also enabled by `-Dchronicle.ea=true` unless overridden with `-DdisableCodegenFallback=false`) to throw `IllegalStateException` instead.
+Fresh failures include the original cause, including inaccessible handler/helper interface diagnostics; cached failures throw without the original cause.
+Explicit proxy selection (`-DdisableReaderProxyCodegen=true`) is unchanged.
+See link:docs/systemProperties.adoc[System Properties Guide] and link:docs/EventsByMethod.adoc[Events by Method].
+
 == Key Features
 
 * Multiple wire formats (YAML, JSON, CSV, binary variants)
