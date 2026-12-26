@@ -66,18 +66,22 @@ final class BitSetUtil {
 
     /**
      * Directly sets the internal 'words' array of the {@code using} {@link java.util.BitSet}
-     * to the provided {@code words} array. Also updates the 'wordsInUse' field to
-     * {@code words.length} and 'sizeIsSticky' to {@code false} to reflect the change.
+     * to the provided {@code words} array. Trailing zero words retain their storage
+     * capacity and are excluded from the logical word count.
      *
      * @param using  The {@link java.util.BitSet} instance to modify.
      * @param words  The new {@code long[]} array to set as the internal bit storage.
      * @return The modified {@code using} {@link java.util.BitSet} instance.
      * @throws RuntimeException wrapping {@link IllegalAccessException} if reflective access fails.
      */
+    @SuppressWarnings("java:S3011") // Direct reflective update of BitSet internal fields is required.
     static BitSet set(final BitSet using, final long[] words) {
         try {
+            int used = words.length;
+            while (used > 0 && words[used - 1] == 0)
+                used--;
             wordsField.set(using, words);
-            wordsInUse.set(using, words.length);
+            wordsInUse.setInt(using, used);
             sizeIsSticky.set(using, false);
             return using;
         } catch (IllegalAccessException e) {

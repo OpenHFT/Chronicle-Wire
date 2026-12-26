@@ -193,10 +193,10 @@ public class LongValueBitSet extends AbstractCloseable implements Marshallable, 
     public void set(LongValue word, long newValue) {
         throwExceptionIfClosed();
 
-        pauser.reset();
-        long oldValue = word.getVolatileValue();
-        while (!word.compareAndSwapValue(oldValue, newValue)) {
-            pauser.pause();
+        final Pauser internalPauser = pauser();
+        internalPauser.reset();
+        while (!word.compareAndSwapValue(word.getVolatileValue(), newValue)) {
+            internalPauser.pause();
         }
     }
 
