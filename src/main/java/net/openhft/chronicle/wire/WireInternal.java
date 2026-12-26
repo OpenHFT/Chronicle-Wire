@@ -150,6 +150,8 @@ public enum WireInternal {
         writer.writeMarshallable(wireOut);
         if (!wireOut.isBinary())
             BytesUtil.combineDoubleNewline(bytes);
+        if (!metaData && !notComplete)
+            padEmptyBinaryDocument(wireOut, position);
         long position1 = bytes.writePosition();
         if (wireOut.usePadding()) {
             int bytesToSkip = (int) ((position - position1) & 0x3);
@@ -171,6 +173,12 @@ public enum WireInternal {
             bytes.writeInt(position, length | (notComplete ? Wires.NOT_COMPLETE : 0));
 
         return position;
+    }
+
+    static void padEmptyBinaryDocument(WireOut wire, long headerPosition) {
+        // A zero header denotes unwritten data. Binary readers skip an explicit padding code.
+        if (wire instanceof BinaryWire && wire.bytes().lengthWritten(headerPosition) == Integer.BYTES)
+            wire.addPadding(1);
     }
 
     /**
