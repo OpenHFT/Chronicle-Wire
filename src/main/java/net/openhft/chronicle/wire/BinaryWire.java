@@ -3709,55 +3709,55 @@ public class BinaryWire extends AbstractWire implements Wire {
         @Override
         public long readLength() {
             // TODO handle non length types as well.
-
-            int code = peekCode();
-            if ((code & 0x80) == 0)
-                return 1;
-            switch (code) {
-
-                case BYTES_LENGTH8:
-                    bytes.uncheckedReadSkipOne();
-                    return bytes.uncheckedReadUnsignedByte();
-
-                case BYTES_LENGTH16:
-                    bytes.uncheckedReadSkipOne();
-                    return bytes.readUnsignedShort();
-
-                case BYTES_LENGTH32:
-                    bytes.uncheckedReadSkipOne();
-                    return bytes.readUnsignedInt();
-
-                case TYPE_PREFIX:
-                    bytes.uncheckedReadSkipOne();
-                    long len = bytes.readStopBit();
-                    bytes.readSkip(len);
-                    return readLength();
-                case FALSE:
-                case TRUE:
-                case NULL:
+            while (true) {
+                int code = peekCode();
+                if ((code & 0x80) == 0)
                     return 1;
-                case UINT8:
-                case INT8:
-                case FLOAT_SET_LOW_0:
-                case FLOAT_SET_LOW_2:
-                case FLOAT_SET_LOW_4:
-                    return 1 + 1L;
-                case UINT16:
-                case INT16:
-                    return 1 + 2L;
-                case FLOAT32:
-                case UINT32:
-                case INT32:
-                    return 1 + 4L;
-                case FLOAT64:
-                case INT64:
-                    return 1 + 8L;
+                switch (code) {
 
-                case PADDING:
-                case PADDING32:
-                case COMMENT:
-                    consumePadding();
-                    return readLength();
+                    case BYTES_LENGTH8:
+                        bytes.uncheckedReadSkipOne();
+                        return bytes.uncheckedReadUnsignedByte();
+
+                    case BYTES_LENGTH16:
+                        bytes.uncheckedReadSkipOne();
+                        return bytes.readUnsignedShort();
+
+                    case BYTES_LENGTH32:
+                        bytes.uncheckedReadSkipOne();
+                        return bytes.readUnsignedInt();
+
+                    case TYPE_PREFIX:
+                        bytes.uncheckedReadSkipOne();
+                        long len = bytes.readStopBit();
+                        bytes.readSkip(len);
+                        continue;
+                    case FALSE:
+                    case TRUE:
+                    case NULL:
+                        return 1;
+                    case UINT8:
+                    case INT8:
+                    case FLOAT_SET_LOW_0:
+                    case FLOAT_SET_LOW_2:
+                    case FLOAT_SET_LOW_4:
+                        return 1 + 1L;
+                    case UINT16:
+                    case INT16:
+                        return 1 + 2L;
+                    case FLOAT32:
+                    case UINT32:
+                    case INT32:
+                        return 1 + 4L;
+                    case FLOAT64:
+                    case INT64:
+                        return 1 + 8L;
+
+                    case PADDING:
+                    case PADDING32:
+                    case COMMENT:
+                        consumePadding();
+                        continue;
 
                 case FLOAT_STOP_2:
                 case FLOAT_STOP_4:
@@ -3805,6 +3805,7 @@ public class BinaryWire extends AbstractWire implements Wire {
                         return code + (1L - STRING_0);
                     //System.out.println("code=" + code + ", bytes=" + bytes.toHexString());
                     return -1;
+                }
             }
         }
 
