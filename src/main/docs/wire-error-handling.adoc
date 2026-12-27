@@ -187,6 +187,13 @@ The offset identifies the opening quote. A literal trailing backslash in quoted 
 * Use `WireType`s that retain type information when deserialising polymorphic types.
 * Explicitly pass the concrete class to `valueIn.object(SpecificType.class)` if type information is not in the stream.
 
+=== Strict YAML Flow Collections
+
+The YAML tokeniser accepts an omitted final closing bracket or brace by default.
+Set the JVM startup property `-Dwire.yaml.strictFlow=true` to require matching delimiters in flow collections.
+For example, strict mode rejects `[1, 2` with an `IORuntimeException` when it reaches the end of the input.
+It also reports a mismatched closing bracket. Complete flow collections use the same syntax in both modes.
+
 === Missing No-Argument Constructor
 
 * **Symptoms:** Exception during object instantiation, often a `NoSuchMethodException` wrapped in a Wire exception.

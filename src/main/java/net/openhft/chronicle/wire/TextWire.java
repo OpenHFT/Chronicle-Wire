@@ -748,6 +748,8 @@ public class TextWire extends YamlWireOut<TextWire> {
      */
     @NotNull
     protected StopCharsTester getStrictEscapingEndOfText() {
+        if (FlowSequenceChecks.REJECT_EMPTY && valueIn.stack.curr().checkFlowSequenceCommas)
+            return FlowSequenceChecks.unquotedTextEnd();
         StopCharsTester escaping = ThreadLocalHelper.getTL(STRICT_ESCAPED_END_OF_TEXT, STRICT_END_OF_TEXT_ESCAPING);
         // reset it.
         escaping.isStopChar(' ', ' ');
@@ -815,6 +817,7 @@ public class TextWire extends YamlWireOut<TextWire> {
                     this.lineStart = bytes.readPosition();
                     break;
                 case ',':
+                    valueIn.checkFlowComma();
                     // Handle commas.
                     if (valueIn.isASeparator(peekCodeNext()) && commas-- <= 0)
                         return;
@@ -1831,14 +1834,17 @@ public class TextWire extends YamlWireOut<TextWire> {
                         bytes.parse8bit(StopCharTesters.CURLY_STOP);
                     break;
                 }
-                case '{': {
-                    // Consume the content of a map structure
-                    consumeMap();
-                    break;
-                }
+                case '{':
                 case '[': {
-                    // Consume the content of a sequence/array
-                    consumeSeq();
+                    boolean previous = enterFlowContext(code == '[');
+                    try {
+                        if (code == '[')
+                            consumeSeq();
+                        else
+                            consumeMap();
+                    } finally {
+                        restoreFlowContext(previous);
+                    }
                     break;
                 }
                 case '}':
@@ -1938,6 +1944,8 @@ public class TextWire extends YamlWireOut<TextWire> {
                 consumeAny();
 
                 // If a comma separator is found, skip it, and continue consumption
+                if (peekCode() == ',')
+                    checkFlowComma();
                 if (peekCode() == ',' && isASeparator(peekCodeNext()))
                     readCode();
                 else
@@ -2298,7 +2306,12 @@ public class TextWire extends YamlWireOut<TextWire> {
             }
             checkSequenceLimit(code);
 
-            tReader.accept(t, TextWire.this.valueIn);
+            boolean previous = enterFlowContext(code == '[');
+            try {
+                tReader.accept(t, TextWire.this.valueIn);
+            } finally {
+                restoreFlowContext(previous);
+            }
 
             if (code == '[') {
                 consumePadding(1);
@@ -2308,6 +2321,25 @@ public class TextWire extends YamlWireOut<TextWire> {
             }
             consumePadding(1);
             return true;
+        }
+
+        private boolean enterFlowContext(boolean sequence) {
+            if (!FlowSequenceChecks.REJECT_EMPTY)
+                return false;
+            ValueInState state = stack.curr();
+            boolean previous = state.checkFlowSequenceCommas;
+            state.checkFlowSequenceCommas = sequence && TextWire.this.getClass() == TextWire.class;
+            return previous;
+        }
+
+        private void restoreFlowContext(boolean previous) {
+            if (FlowSequenceChecks.REJECT_EMPTY)
+                stack.curr().checkFlowSequenceCommas = previous;
+        }
+
+        private void checkFlowComma() {
+            if (FlowSequenceChecks.REJECT_EMPTY && stack.curr().checkFlowSequenceCommas)
+                FlowSequenceChecks.checkAfterComma(bytes, bytes.readPosition() + 1);
         }
 
         private void checkSequenceLimit(char code) {
@@ -2351,7 +2383,12 @@ public class TextWire extends YamlWireOut<TextWire> {
             }
             checkSequenceLimit(code);
 
-            reader0.accept(this, list, buffer, bufferAdd);
+            boolean previous = enterFlowContext(code == '[');
+            try {
+                reader0.accept(this, list, buffer, bufferAdd);
+            } finally {
+                restoreFlowContext(previous);
+            }
 
             if (code == '[') {
                 consumePadding(1);
@@ -2378,7 +2415,12 @@ public class TextWire extends YamlWireOut<TextWire> {
             if (code2 == ']') {
                 readCode();
             } else {
-                tReader.accept(t, kls, TextWire.this.valueIn);
+                boolean previous = enterFlowContext(code == '[');
+                try {
+                    tReader.accept(t, kls, TextWire.this.valueIn);
+                } finally {
+                    restoreFlowContext(previous);
+                }
 
                 if (code == '[') {
                     consumePadding();
@@ -2411,6 +2453,7 @@ public class TextWire extends YamlWireOut<TextWire> {
             int ch = peekCode();
             // don't test for next char as any comma still left here is to be consumed.
             if (ch == ',') {
+                checkFlowComma();
                 bytes.readSkip(1);
                 return true;
             }
