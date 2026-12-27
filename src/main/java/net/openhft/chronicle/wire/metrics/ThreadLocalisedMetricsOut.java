@@ -53,8 +53,8 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
             return;
         try {
             out.counterMetric(metric);
-        } catch (Exception e) {
-            sinkFailure(e);
+        } catch (Throwable t) {
+            sinkFailure(t);
         }
     }
 
@@ -66,8 +66,8 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
             return;
         try {
             out.gaugeMetric(metric);
-        } catch (Exception e) {
-            sinkFailure(e);
+        } catch (Throwable t) {
+            sinkFailure(t);
         }
     }
 
@@ -79,8 +79,8 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
             return;
         try {
             out.histogramMetric(metric);
-        } catch (Exception e) {
-            sinkFailure(e);
+        } catch (Throwable t) {
+            sinkFailure(t);
         }
     }
 
@@ -92,8 +92,8 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
             return;
         try {
             out.rateMetric(metric);
-        } catch (Exception e) {
-            sinkFailure(e);
+        } catch (Throwable t) {
+            sinkFailure(t);
         }
     }
 
@@ -105,8 +105,8 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
             return;
         try {
             out.pointEvent(metric);
-        } catch (Exception e) {
-            sinkFailure(e);
+        } catch (Throwable t) {
+            sinkFailure(t);
         }
     }
 
@@ -117,10 +117,12 @@ public class ThreadLocalisedMetricsOut implements MetricsOut {
         return out;
     }
 
-    private void sinkFailure(Exception e) {
+    private void sinkFailure(Throwable t) {
+        if (t instanceof VirtualMachineError)
+            throw (VirtualMachineError) t;
         if (failureLogged.compareAndSet(false, true))
             Jvm.warn().on(ThreadLocalisedMetricsOut.class,
-                    "Metrics sink threw; dropping this and further sink failures for this source facade", e);
+                    "Metrics sink threw; dropping this and further sink failures for this source facade", t);
     }
 
     /**

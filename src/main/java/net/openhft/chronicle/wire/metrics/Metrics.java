@@ -227,6 +227,7 @@ public final class Metrics {
         return new ThreadLocalisedMetricsOut(resolve(source));
     }
 
+    @SuppressWarnings("java:S1181") // Optional metrics bindings must not break caller code except on fatal VM errors.
     private static MetricsOut resolve(String source) {
         MetricsBinding b = binding;
         if (b == null)
@@ -234,20 +235,22 @@ public final class Metrics {
         MetricsOut out;
         try {
             out = b.outFor(source);
-        } catch (Exception e) {
-            warnBindingThrew(source, e);
+        } catch (Throwable t) {
+            if (t instanceof VirtualMachineError)
+                throw (VirtualMachineError) t;
+            warnBindingThrew(source, t);
             return IGNORED;
         }
         return out == null ? IGNORED : out;
     }
 
-    private static synchronized void warnBindingThrew(String source, Exception e) {
+    private static synchronized void warnBindingThrew(String source, Throwable t) {
         if (warnedBindingThrew)
             return;
         warnedBindingThrew = true;
         Jvm.warn().on(Metrics.class,
                 "MetricsBinding.outFor(\"" + source + "\") threw; treating the source as ignored. " +
-                        "Further failures of this binding will not be logged.", e);
+                        "Further failures of this binding will not be logged.", t);
     }
 
     /**
