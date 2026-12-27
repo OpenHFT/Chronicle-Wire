@@ -164,9 +164,11 @@ public class YamlWire extends YamlWireOut<YamlWire> {
         int end = 0;
         int length = targetBuffer.length();
         boolean skip = false;
-        for (int i = 0; i < length; i++) {
+        int i = 0;
+        while (i < length) {
             if (skip) {
                 skip = false;
+                i++;
                 continue;
             }
 
@@ -252,6 +254,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             }
 
             AppendableUtil.setCharAt(targetBuffer, end++, ch);
+            i++;
         }
         if (length != targetBuffer.length())
             throw new IllegalStateException("Length changed from " + length + " to " + targetBuffer.length() + " for " + targetBuffer);

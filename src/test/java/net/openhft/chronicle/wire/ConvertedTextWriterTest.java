@@ -50,6 +50,7 @@ public class ConvertedTextWriterTest extends WireTestCommon {
             out.append(INDICATORS.charAt((int) value)).append('A');
         }
 
+        @Override
         public boolean allSafeChars() {
             return false;
         }

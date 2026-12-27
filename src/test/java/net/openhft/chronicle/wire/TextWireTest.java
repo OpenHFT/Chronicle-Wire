@@ -63,19 +63,19 @@ public class TextWireTest extends WireTestCommon {
 
     private static String parseOnFreshThread(boolean acquireStrictFirst) throws Exception {
         FutureTask<String> task = new FutureTask<>(() -> {
-            Bytes<?> bytes = Bytes.allocateElasticOnHeap();
+            Bytes<?> buffer = Bytes.allocateElasticOnHeap();
             try {
-                TextWire text = new TextWire(bytes);
+                TextWire text = new TextWire(buffer);
                 // Keep both testers reachable while exercising their thread-local caches.
                 StopCharsTester first = acquireStrictFirst ? text.getStrictEscapingEndOfText() : text.getEscapingEndEventName();
                 StopCharsTester next = acquireStrictFirst ? text.getEscapingEndEventName() : text.getStrictEscapingEndOfText();
-                bytes.append("key value");
+                buffer.append("key value");
                 StringBuilder parsed = new StringBuilder();
-                bytes.parseUtf8(parsed, next);
+                buffer.parseUtf8(parsed, next);
                 assertEquals(!acquireStrictFirst, first.isStopChar(' ', 'v'));
                 return parsed.toString();
             } finally {
-                bytes.releaseLast();
+                buffer.releaseLast();
             }
         });
         Thread worker = new Thread(task, "text-wire-delimiters");

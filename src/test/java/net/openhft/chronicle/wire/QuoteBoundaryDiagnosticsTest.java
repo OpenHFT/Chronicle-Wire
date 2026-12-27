@@ -17,12 +17,13 @@ class QuoteBoundaryDiagnosticsTest {
                 Bytes<?> input = Bytes.from("  \"private-key");
                 try {
                     Wire wire = type.apply(input);
-                    IORuntimeException e = assertThrows(IORuntimeException.class, () -> {
-                        if (event)
-                            wire.readEvent(String.class);
-                        else
-                            wire.read(new StringBuilder());
-                    });
+                    IORuntimeException e;
+                    if (event) {
+                        e = assertThrows(IORuntimeException.class, () -> wire.readEvent(String.class));
+                    } else {
+                        StringBuilder name = new StringBuilder();
+                        e = assertThrows(IORuntimeException.class, () -> wire.read(name));
+                    }
                     assertEquals("Unterminated \" quoted string starting at 2", e.getMessage());
                 } finally {
                     input.releaseLast();
@@ -36,13 +37,17 @@ class QuoteBoundaryDiagnosticsTest {
         for (String text : new String[]{"s: \"secret\\\"", "s: \"secret\\"}) {
             Bytes<?> input = Bytes.from(text);
             try {
-                IORuntimeException e = assertThrows(IORuntimeException.class,
-                        () -> WireType.YAML_ONLY.apply(input).read("s").text());
+                Wire wire = WireType.YAML_ONLY.apply(input);
+                IORuntimeException e = assertThrows(IORuntimeException.class, () -> readFieldText(wire, "s"));
                 assertEquals("Unterminated \" quoted string starting at 3", e.getMessage());
             } finally {
                 input.releaseLast();
             }
         }
+    }
+
+    private static String readFieldText(Wire wire, String key) {
+        return wire.read(key).text();
     }
 
     @Test
@@ -51,8 +56,9 @@ class QuoteBoundaryDiagnosticsTest {
             for (String text : new String[]{"s: 'secret\\'", "s: 'secret\0suffix'"}) {
                 Bytes<?> input = Bytes.from(text);
                 try {
-                    IORuntimeException e = assertThrows(IORuntimeException.class,
-                            () -> new TextWire(input, eightBit).read("s").text());
+                    Wire wire = new TextWire(input, eightBit);
+                    ValueIn valueIn = wire.read("s");
+                    IORuntimeException e = assertThrows(IORuntimeException.class, valueIn::text);
                     assertEquals("Unterminated ' quoted string starting at 3", e.getMessage());
                 } finally {
                     input.releaseLast();
@@ -65,8 +71,9 @@ class QuoteBoundaryDiagnosticsTest {
     void jsonSingleQuotedValuesRequireTheirClosingQuote() {
         Bytes<?> data = Bytes.from("\"s\": 'private-value");
         try {
-            IORuntimeException e = assertThrows(IORuntimeException.class,
-                    () -> WireType.JSON.apply(data).read("s").text());
+            Wire wire = WireType.JSON.apply(data);
+            ValueIn valueIn = wire.read("s");
+            IORuntimeException e = assertThrows(IORuntimeException.class, valueIn::text);
             assertEquals("Unterminated ' quoted string starting at 5", e.getMessage());
         } finally {
             data.releaseLast();

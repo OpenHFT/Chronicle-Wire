@@ -1722,15 +1722,17 @@ public abstract class YamlWireOut<T extends YamlWireOut<T>> extends AbstractWire
         private void appendSingleLine(@NotNull CharSequence text) {
             int start = 0;
             final int length = text.length();
-            for (int i = 0; i < length; i++) {
+            int i = 0;
+            while (i < length) {
                 char ch = text.charAt(i);
-                if (ch != '\n' && ch != '\r')
-                    continue;
-                append(text, start, i - start);
-                bytes.writeUnsignedByte(' ');
-                if (ch == '\r' && i + 1 < length && text.charAt(i + 1) == '\n')
-                    i++;
-                start = i + 1;
+                if (ch == '\n' || ch == '\r') {
+                    append(text, start, i - start);
+                    bytes.writeUnsignedByte(' ');
+                    if (ch == '\r' && i + 1 < length && text.charAt(i + 1) == '\n')
+                        i++;
+                    start = i + 1;
+                }
+                i++;
             }
             if (start == 0)
                 append(text);

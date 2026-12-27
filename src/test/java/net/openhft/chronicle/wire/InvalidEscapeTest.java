@@ -16,7 +16,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 
 /**
- * A <code>&#92;x</code>, <code>&#92;u</code> or <code>&#92;U</code> escape must be followed by ASCII hexadecimal digits, or the text is rejected.
+ * A <code>&#92;x</code>, <code>&#92;u</code> or <code>&#92;U</code> escape must be followed by
+ * ASCII hexadecimal digits, or the text is rejected.
  */
 @RunWith(Parameterized.class)
 public class InvalidEscapeTest extends WireTestCommon {
