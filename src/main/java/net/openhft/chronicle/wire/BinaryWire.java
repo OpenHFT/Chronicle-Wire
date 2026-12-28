@@ -804,7 +804,7 @@ public class BinaryWire extends AbstractWire implements Wire {
     @NotNull
     @Override
     public ValueIn read(@NotNull String fieldName) {
-        return read(fieldName, fieldName.hashCode(), null, Function.identity());
+        return read(fieldName, WireKey.toCode(fieldName), null, Function.identity());
     }
 
     /**
@@ -854,8 +854,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         while (bytes.readRemaining() > 0) {
             long position = bytes.readPosition();
             // at the current position look for the field.
-            readField(sb, keyName, keyCode);
-            if (sb.length() == 0 || StringUtils.isEqual(sb, keyName))
+            if (matchesField(sb, keyName, keyCode, keyName))
                 return valueIn;
 
             // if no old field nor current field matches, set to default values.
@@ -874,6 +873,14 @@ public class BinaryWire extends AbstractWire implements Wire {
         }
 
         return read2(keyName, keyCode, defaultSource, defaultLookup, curr, sb, keyName);
+    }
+
+    private boolean matchesField(StringBuilder name, CharSequence keyName, int code, CharSequence expected) {
+        int next = peekCodeAfterPadding();
+        StringBuilder field = readField(next, keyName, code, name, true);
+        if (next == FIELD_NUMBER && field == null)
+            return false;
+        return name.length() == 0 || StringUtils.isEqual(name, expected);
     }
 
     /**
@@ -903,8 +910,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         // if not a match go back and look at old fields.
         for (int i = 0; i < curr.unexpectedSize(); i++) {
             bytes.readPosition(curr.unexpected(i));
-            readField(sb, keyName, keyCode);
-            if (sb.length() == 0 || StringUtils.isEqual(sb, name)) {
+            if (matchesField(sb, keyName, keyCode, name)) {
                 // if an old field matches, remove it, save the current position
                 curr.removeUnexpected(i);
                 curr.savedPosition(position2 + 1);
@@ -1257,7 +1263,9 @@ public class BinaryWire extends AbstractWire implements Wire {
                     sb.append(MethodReader.HISTORY);
                     return sb;
                 }
-                return readFieldNumber(keyName, keyCode, sb, fieldId);
+                StringBuilder resolved = readFieldNumber(keyName, keyCode, sb, fieldId);
+                // An unmatched numbered field is distinct from an unnamed positional field.
+                return fieldId != keyCode && resolved.length() == 0 ? null : resolved;
             case FIELD_NAME_ANY:
             case EVENT_NAME:
                 // Read and return the field or event name.
@@ -1287,7 +1295,7 @@ public class BinaryWire extends AbstractWire implements Wire {
     @NotNull
     protected StringBuilder readFieldNumber(CharSequence keyName, int keyCode, @NotNull StringBuilder sb, long fieldId) {
         // Check if the keyCode matches a predefined "ANY" match code.
-        if (keyCode == ANY_CODE_MATCH.code()) {
+        if (keyName == null && keyCode == ANY_CODE_MATCH.code()) {
             sb.append(fieldId);  // Append field ID to the StringBuilder.
             return sb;
         }
