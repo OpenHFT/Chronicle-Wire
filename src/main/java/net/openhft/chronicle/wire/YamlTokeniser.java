@@ -818,7 +818,7 @@ public class YamlTokeniser {
      *
      * @return {@code true} if inside a flow context, {@code false} otherwise.
      */
-    private boolean isInFlow() {
+    boolean isInFlow() {
         return contextSize() >= flowDepth;
     }
 
