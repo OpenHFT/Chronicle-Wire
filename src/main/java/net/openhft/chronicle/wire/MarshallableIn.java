@@ -6,11 +6,13 @@ package net.openhft.chronicle.wire;
 import net.openhft.chronicle.bytes.Bytes;
 import net.openhft.chronicle.bytes.MethodReader;
 import net.openhft.chronicle.bytes.ReadBytesMarshallable;
+import net.openhft.chronicle.bytes.util.DecoratedBufferOverflowException;
 import net.openhft.chronicle.core.io.InvalidMarshallableException;
 import net.openhft.chronicle.core.scoped.ScopedResource;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.nio.BufferOverflowException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -101,6 +103,34 @@ public interface MarshallableIn {
             bytes.readSkip(len);
         }
         return true;
+    }
+
+    /**
+     * Appends the whole next document to the destination. If it does not fit, this
+     * method leaves the destination unchanged and asks the read context to roll back.
+     * Retry the same document only when the context supports rollback on close.
+     * A context using the default {@link DocumentContext#rollbackOnClose()} may consume it.
+     *
+     * @param using destination at its current write position
+     * @return {@code true} if a document was copied, {@code false} if none was present
+     * @throws BufferOverflowException if the document exceeds the remaining write space
+     */
+    default boolean readBytesFully(@NotNull Bytes<?> using) throws InvalidMarshallableException, BufferOverflowException {
+        try (DocumentContext dc = readingDocument()) {
+            if (!dc.isPresent())
+                return false;
+            Bytes<?> bytes = dc.wire().bytes();
+            long length = bytes.readRemaining();
+            long space = using.writeRemaining();
+            if (length > space) {
+                dc.rollbackOnClose();
+                throw new DecoratedBufferOverflowException(
+                        "Document of " + length + " bytes does not fit in writeRemaining " + space);
+            }
+            using.write(bytes, bytes.readPosition(), length);
+            bytes.readSkip(length);
+            return true;
+        }
     }
 
     /**
