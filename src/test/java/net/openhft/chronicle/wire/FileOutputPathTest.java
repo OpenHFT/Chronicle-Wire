@@ -46,4 +46,17 @@ class FileOutputPathTest {
         MarshallableOut.builder(url).get().writeDocument(w -> w.write("value").int32(5));
         assertTrue(Files.isRegularFile(file));
     }
+
+    @Test
+    void failedWriteClearsBufferedBytesBeforeNextDocument(@TempDir Path root) throws Exception {
+        Path target = Files.createDirectory(root.resolve("blocked.yaml"));
+        MarshallableOut out = MarshallableOut.builder(target.toUri().toURL()).get();
+        org.junit.jupiter.api.Assertions.assertThrows(net.openhft.chronicle.core.io.IORuntimeException.class,
+                () -> out.writeDocument(w -> w.write("failed").int32(11)));
+        Files.delete(target);
+        out.writeDocument(w -> w.write("clean").int32(22));
+        String text = new String(Files.readAllBytes(target), StandardCharsets.UTF_8);
+        org.junit.jupiter.api.Assertions.assertFalse(text.contains("failed"), "failed bytes leaked: " + text);
+        assertTrue(text.contains("clean: 22"), text);
+    }
 }

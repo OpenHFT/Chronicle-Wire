@@ -48,25 +48,26 @@ public class FileMarshallableOut implements MarshallableOut {
             if (wire.bytes().isEmpty())
                 return;
 
-            // Determine the file path based on append option
+            // Determine the file path based on append option and always clear buffered bytes.
             final String path0 = options.append ? path : (path + ".tmp");
-            try (FileOutputStream out = new FileOutputStream(path0, options.append)) {
-                final Bytes<byte[]> bytes = Jvm.uncheckedCast(wire.bytes());
-                out.write(bytes.underlyingObject(), 0, (int) bytes.readLimit());
-            } catch (IOException ioe) {
-                throw new IORuntimeException(ioe);
-            }
-
-            // Rename the temp file to the actual file if not in append mode
             try {
-                if (!options.append)
-                    Files.move(Paths.get(path0), Paths.get(path), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException ioe) {
-                throw new IORuntimeException(ioe);
-            }
+                try (FileOutputStream out = new FileOutputStream(path0, options.append)) {
+                    final Bytes<byte[]> bytes = Jvm.uncheckedCast(wire.bytes());
+                    out.write(bytes.underlyingObject(), 0, (int) bytes.readLimit());
+                } catch (IOException ioe) {
+                    throw new IORuntimeException(ioe);
+                }
 
-            // Clear the wire after writing to file
-            wire.clear();
+                // Rename the temp file to the actual file if not in append mode
+                try {
+                    if (!options.append)
+                        Files.move(Paths.get(path0), Paths.get(path), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException ioe) {
+                    throw new IORuntimeException(ioe);
+                }
+            } finally {
+                wire.clear();
+            }
         }
     };
 
@@ -110,7 +111,8 @@ public class FileMarshallableOut implements MarshallableOut {
                 return rawPath;
             return new File(new URI("file", null, decoded, null)).getPath();
         } catch (URISyntaxException | IllegalArgumentException e) {
-            return rawPath;
+            // File normalises the leading slash in /C:/... on Windows even for raw spaces.
+            return new File(rawPath).getPath();
         }
     }
 
