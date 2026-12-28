@@ -1254,7 +1254,7 @@ public class YamlTokeniser {
      */
     public long parseLong() {
         if (blockEnd < 0 && temp != null) {
-            return temp.parseLong();
+            return TextWire.parseLong(temp);
         }
         if (blockStart == blockEnd || NO_TEXT.contains(last))
             return 0;  // Return 0 if there's no data.
@@ -1278,7 +1278,7 @@ public class YamlTokeniser {
                     }
                 }
             }
-            return in.parseLong();
+            return TextWire.parseLong(in);
         } finally {
             // Reset the reading position.
             in.readPosition(pos);

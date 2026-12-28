@@ -20,6 +20,8 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.BufferUnderflowException;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -164,6 +166,62 @@ public class TextWire extends YamlWireOut<TextWire> {
     @NotNull
     public static TextWire from(@NotNull String text) {
         return new TextWire(Bytes.from(text));
+    }
+
+    /**
+     * Parses a whole number, which may have an exponent such as 25E3. This is how a double can be written.
+     * A fraction is dropped, as it is for a number without an exponent.
+     *
+     * @param in to read from, one character after the number is consumed unless it is a closing bracket.
+     * @return the number
+     * @throws IORuntimeException if a number with an exponent is out of range for a long.
+     */
+    static long parseLong(@NotNull BytesIn<?> in) {
+        long start = in.readPosition();
+        long value = in.parseLong();
+        long end = in.readPosition();
+        // parseLong stops after the E
+        if (end == start || (in.peekUnsignedByte(end - 1) | 0x20) != 'e')
+            return value;
+        return parseLongWithExponent(in, start, end, value);
+    }
+
+    private static long parseLongWithExponent(@NotNull BytesIn<?> in, long start, long end, long valueBeforeExponent) {
+        StringBuilder sb = new StringBuilder();
+        in.readPosition(start);
+        while ("+-.0123456789eE_ ".indexOf(in.peekUnsignedByte()) >= 0) {
+            int ch = in.readUnsignedByte();
+            if (ch != '_' && ch != ' ')
+                sb.append((char) ch);
+            else if (ch == ' ' && sb.length() > 0) {
+                in.readSkip(-1);
+                break;
+            }
+        }
+        double approximate;
+        try {
+            approximate = Double.parseDouble(sb.toString());
+        } catch (NumberFormatException e) {
+            approximate = Double.NaN;
+        }
+        // not a number with an exponent, e.g. 0x1E
+        if (approximate != approximate || in.readPosition() < end) {
+            in.readPosition(end);
+            return valueBeforeExponent;
+        }
+        int next = in.peekUnsignedByte();
+        if (next >= 0 && next != ']' && next != '}')
+            in.readSkip(1);
+
+        if (Math.abs(approximate) < 1)
+            return 0;
+        // the size is known to be reasonable before it is expanded
+        if (Math.abs(approximate) < 1e19) {
+            BigInteger exact = new BigDecimal(sb.toString()).toBigInteger();
+            if (exact.bitLength() < Long.SIZE)
+                return exact.longValue();
+        }
+        throw new IORuntimeException("value '" + sb + "' is out of range for a long");
     }
 
     /**
@@ -2210,7 +2268,7 @@ public class TextWire extends YamlWireOut<TextWire> {
             }
 
             // Read and return the long value from the stream
-            return bytes.parseLong();
+            return parseLong(bytes);
         }
 
         /**
