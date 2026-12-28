@@ -590,14 +590,16 @@ public enum WireType implements Function<Bytes<?>, Wire>, LicenceCheck {
      * Deserialises objects of the given type from a file.
      *
      * @param expectedType expected object type
-     * @param filename     file to read
+     * @param filename     file to read or, for a text wire type, {@code =} followed by Java text
      * @param <T>          object type
      * @return a stream of objects
      * @throws IOException if the file cannot be read
      */
     @NotNull
     public <T> Stream<T> streamFromFile(@NotNull Class<T> expectedType, String filename) throws IOException {
-        Bytes<?> b = BytesUtil.readFile(filename);
+        Bytes<?> b = isText() && filename.startsWith("=")
+                ? Wires.bytesForInlineText(filename)
+                : BytesUtil.readFile(filename);
         return streamFromBytes(expectedType, b);
     }
 

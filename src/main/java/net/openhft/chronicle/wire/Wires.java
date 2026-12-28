@@ -220,23 +220,32 @@ public enum Wires {
         return out.methodWriter(tClass);
     }
 
+    // Encode Java text with the same Bytes writer used by WireType.fromString.
+    static Bytes<?> bytesForInlineText(String input) {
+        int length = input.length() - 1;
+        return Bytes.allocateElasticOnHeap(length).appendUtf8(input, 1, length);
+    }
+
     /**
      * Reads the content of a specified Yaml file and replays the serialized method calls
      * to the specified object. This can be used to re-execute or simulate a sequence of
      * operations captured in the Yaml file.
      *
-     * @param file the name of the input Yaml file containing serialized method calls
+     * @param file the input YAML file or {@code =} followed by inline method calls
      * @param obj  the target object that the method calls will be replayed on
      * @throws IOException is thrown if there's an error reading the file
      * @throws InvalidMarshallableException is thrown if the serialized data is invalid or corrupted
      */
     public static void replay(String file, Object obj) throws IOException, InvalidMarshallableException {
-        Bytes bytes = BytesUtil.readFile(file);
-        Wire wire = new YamlWire(bytes).useTextDocuments();
-        MethodReader readerObj = wire.methodReader(obj);
-        while (readerObj.readOne()) {
+        Bytes<?> bytes = file.startsWith("=") ? bytesForInlineText(file) : BytesUtil.readFile(file);
+        try {
+            Wire wire = new YamlWire(bytes).useTextDocuments();
+            MethodReader readerObj = wire.methodReader(obj);
+            while (readerObj.readOne()) {
+            }
+        } finally {
+            bytes.releaseLast();
         }
-        bytes.releaseLast();
     }
 
     /**

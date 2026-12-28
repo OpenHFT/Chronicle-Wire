@@ -74,14 +74,16 @@ public class CSVWire extends TextWire {
 
     /**
      * Builds a {@code CSVWire} by loading the contents of the given file.
-     * Uses 8-bit parsing.
+     * Files use 8-bit parsing. Inline strings use the text reader.
      *
-     * @param name path of the CSV file
+     * @param name file name or {@code =} followed by inline Java text
      * @return new instance containing the file content
      * @throws IOException if the file cannot be read
      */
     @NotNull
     public static CSVWire fromFile(String name) throws IOException {
+        if (name.startsWith("="))
+            return new CSVWire(Wires.bytesForInlineText(name));
         return new CSVWire(BytesUtil.readFile(name), true);
     }
 
