@@ -97,6 +97,25 @@ public class JSONWire extends TextWire {
         return this;
     }
 
+    private boolean literalSupplementaryUtf8 = Jvm.getBoolean("wire.json.literalSupplementaryUtf8", Jvm.getBoolean("chronicle.ea"));
+
+    /**
+     * Controls whether valid UTF-16 supplementary surrogate pairs are emitted literally as 4-byte
+     * RFC 8259 UTF-8 ({@code true}) or as ASCII <code>&#92;uXXXX&#92;uXXXX</code> surrogate escapes ({@code false}).
+     * <p>
+     * The initial value comes from {@code wire.json.literalSupplementaryUtf8} and defaults to
+     * {@code false} so rolling upgrades remain readable by legacy {@code JSONWire} 2026.11 readers
+     * while emitting valid RFC 8259 JSON instead of 6-byte CESU-8. Readers always decode literal
+     * 4-byte UTF-8, <code>&#92;uXXXX&#92;uXXXX</code> escapes, and legacy CESU-8 regardless of this flag.
+     *
+     * @param enabled whether to emit supplementary code points as literal 4-byte UTF-8
+     * @return this wire
+     */
+    public JSONWire literalSupplementaryUtf8(boolean enabled) {
+        literalSupplementaryUtf8 = enabled;
+        return this;
+    }
+
     /**
      * Default constructor, initializes with elastic bytes allocated on heap.
      */
@@ -704,7 +723,7 @@ public class JSONWire extends TextWire {
             if (use8bit && ch > 127)
                 return Quotes.DOUBLE;
             if (Character.isHighSurrogate(ch)) {
-                if (i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                if (literalSupplementaryUtf8 && !use8bit && i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
                     i++;
                 } else {
                     return Quotes.DOUBLE;
@@ -855,7 +874,8 @@ public class JSONWire extends TextWire {
                     bytes.writeUnsignedByte('\\').writeUnsignedByte(ch);
                     break;
                 default:
-                    if (!use8bit && Character.isHighSurrogate(ch) && i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    if (!use8bit && literalSupplementaryUtf8 && Character.isHighSurrogate(ch)
+                            && i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
                         bytes.appendUtf8(Character.toCodePoint(ch, s.charAt(++i)));
                     } else if (ch < ' ' || ch > 127) {
                         // Control characters, lone surrogates, and non-ASCII BMP characters inside escaped strings

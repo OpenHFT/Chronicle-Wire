@@ -102,6 +102,8 @@ public class RawWire extends AbstractWire implements Wire {
      * @param bytes   the underlying buffer
      * @param use8bit {@code true} for single-byte 8-bit text, {@code false} for UTF-8.
      *                Both modes use a stop-bit byte length. Select the mode used by the writer.
+     *                {@link ValueOut#object(Object)} writes UTF-8 in both modes. In UTF-8 mode a
+     *                supplementary character takes four bytes.
      */
     public RawWire(@NotNull Bytes<?> bytes, boolean use8bit) {
         super(bytes, use8bit);
@@ -843,7 +845,13 @@ public class RawWire extends AbstractWire implements Wire {
         @NotNull
         @Override
         public WireOut object(@Nullable Object o) {
-            return text(o == null ? null : o.toString());
+            String s = o == null ? null : o.toString();
+            if (use8bit) {
+                // Released versions write UTF-8 here even in 8-bit mode, and their text() expects it.
+                bytes.writeUtf8(s);
+                return RawWire.this;
+            }
+            return text(s);
         }
 
         @NotNull
@@ -920,13 +928,16 @@ public class RawWire extends AbstractWire implements Wire {
         @Nullable
         @Override
         public String text() {
-            if (use8bit)
-                return bytes.read8bit();
             long start = bytes.readPosition();
             try {
                 return bytes.readUtf8();
             } catch (UTFDataFormatRuntimeException e) {
-                return readStandardUtf8(start, e);
+                if (!use8bit)
+                    return readStandardUtf8(start, e);
+                // In 8-bit mode object() writes UTF-8 and text() writes 8-bit, and a record does not say
+                // which. Text that is not valid UTF-8 can only be 8-bit.
+                bytes.readPosition(start);
+                return bytes.read8bit();
             }
         }
 

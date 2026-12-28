@@ -11,10 +11,12 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Map;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 /**
  * Verifies opt-in UTF-8 default behaviour for {@link RawWire} and {@link WireType#RAW}
@@ -63,12 +65,50 @@ public class RawWireUtf8OptInTest extends WireTestCommon {
             wire.bytes().readPosition(0);
             assertEquals("caf\u00e9", wire.getValueIn().textTo(new StringBuilder()).toString());
 
+            // object() has always written UTF-8 in this mode
+            byte[] utf8 = {5, 'c', 'a', 'f', (byte) 0xc3, (byte) 0xa9};
             wire.bytes().clear();
             wire.getValueOut().object((Object) "caf\u00e9");
-            assertArrayEquals(expected, wire.bytes().toByteArray());
+            assertArrayEquals(utf8, wire.bytes().toByteArray());
             assertEquals("caf\u00e9", wire.getValueIn().object(String.class));
+            wire.bytes().readPosition(0);
+            assertEquals("caf\u00e9", wire.getValueIn().text());
         } finally {
             wire.bytes().releaseLast();
+        }
+    }
+
+    @Test
+    public void defaultModeKeepsTheReleasedObjectFormat() {
+        String[] texts = {"", "abc", "caf\u00e9", "\u20ac5", "\u65e5\u672c", "A\uD83D\uDE00Z"};
+        byte[][] released = {
+                {0},
+                {3, 'a', 'b', 'c'},
+                {5, 'c', 'a', 'f', (byte) 0xc3, (byte) 0xa9},
+                {4, (byte) 0xe2, (byte) 0x82, (byte) 0xac, '5'},
+                {6, (byte) 0xe6, (byte) 0x97, (byte) 0xa5, (byte) 0xe6, (byte) 0x9c, (byte) 0xac},
+                {8, 'A', (byte) 0xed, (byte) 0xa0, (byte) 0xbd, (byte) 0xed, (byte) 0xb8, (byte) 0x80, 'Z'}};
+        for (Bytes<?> bytes : new Bytes<?>[]{Bytes.allocateElasticOnHeap(), Bytes.allocateElasticDirect()}) {
+            try {
+                Wire wire = WireType.RAW.apply(bytes);
+                for (int i = 0; i < texts.length; i++) {
+                    bytes.clear();
+                    wire.getValueOut().object((Object) texts[i]);
+                    wire.getValueOut().object((Object) null);
+                    wire.getValueOut().int32(7);
+                    byte[] written = bytes.toByteArray();
+                    assertArrayEquals(released[i], Arrays.copyOf(written, released[i].length));
+
+                    assertEquals(texts[i], wire.getValueIn().text());
+                    assertNull(wire.getValueIn().text());
+                    assertEquals(7, wire.getValueIn().int32());
+
+                    bytes.readPosition(0);
+                    assertEquals(texts[i], wire.getValueIn().object(String.class));
+                }
+            } finally {
+                bytes.releaseLast();
+            }
         }
     }
 

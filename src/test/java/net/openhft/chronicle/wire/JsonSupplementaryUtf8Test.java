@@ -24,7 +24,7 @@ public class JsonSupplementaryUtf8Test extends WireTestCommon {
     private static void assertUtf8RoundTrip(String key, String value, byte[] expectedBytes) {
         Bytes<?> bytes = Bytes.allocateElasticOnHeap();
         try {
-            new JSONWire(bytes).write(key).text(value);
+            new JSONWire(bytes).literalSupplementaryUtf8(true).write(key).text(value);
             assertArrayEquals(expectedBytes, bytes.toByteArray());
             StringBuilder readKey = new StringBuilder();
             String readValue = new JSONWire(bytes).read(readKey).text();
@@ -36,15 +36,77 @@ public class JsonSupplementaryUtf8Test extends WireTestCommon {
     }
 
     @Test
+    public void defaultWriterEscapesSurrogatePairsForRollingUpgradeWhileReaderDecodes4ByteUtf8() {
+        Bytes<?> escaped = Bytes.allocateElasticOnHeap();
+        Bytes<?> raw4Byte = Bytes.allocateElasticOnHeap();
+        try {
+            // Default writer (wire.json.literalSupplementaryUtf8=false) emits RFC 8259 surrogate escapes
+            new JSONWire(escaped).write("msg").text("ok-" + EMOJI);
+            assertArrayEquals("\"msg\":\"ok-\\uD83D\\uDE00\"".getBytes(StandardCharsets.UTF_8), escaped.toByteArray());
+            StringBuilder k1 = new StringBuilder();
+            assertEquals("ok-" + EMOJI, new JSONWire(escaped).read(k1).text());
+            assertEquals("msg", k1.toString());
+
+            // Default reader unconditionally decodes incoming literal 4-byte UTF-8 from upgraded/external peers
+            raw4Byte.write(("\"msg\":\"ok-" + EMOJI + "\"").getBytes(StandardCharsets.UTF_8));
+            StringBuilder k2 = new StringBuilder();
+            assertEquals("ok-" + EMOJI, new JSONWire(raw4Byte).read(k2).text());
+            assertEquals("msg", k2.toString());
+        } finally {
+            escaped.releaseLast();
+            raw4Byte.releaseLast();
+        }
+    }
+
+    @Test
+    public void systemPropertyAndChronicleEaGatingFollowExplicitOverridePrecedence() {
+        String eaKey = "chronicle.ea";
+        String featKey = "wire.json.literalSupplementaryUtf8";
+        String savedEa = System.getProperty(eaKey);
+        String savedFeat = System.getProperty(featKey);
+        Bytes<?> buf = Bytes.allocateElasticOnHeap();
+        try {
+            // 1. Both unset -> escaped default
+            System.clearProperty(eaKey);
+            System.clearProperty(featKey);
+            new JSONWire(buf).getValueOut().text(EMOJI);
+            assertArrayEquals("\"\\uD83D\\uDE00\"".getBytes(StandardCharsets.US_ASCII), buf.toByteArray());
+
+            // 2. chronicle.ea=true, feature unset -> literal 4-byte UTF-8
+            buf.clear();
+            System.setProperty(eaKey, "true");
+            new JSONWire(buf).getValueOut().text(EMOJI);
+            assertArrayEquals(new byte[]{'"', (byte) 0xF0, (byte) 0x9F, (byte) 0x98, (byte) 0x80, '"'}, buf.toByteArray());
+
+            // 3. chronicle.ea=true, feature=false -> explicit false override wins
+            buf.clear();
+            System.setProperty(featKey, "false");
+            new JSONWire(buf).getValueOut().text(EMOJI);
+            assertArrayEquals("\"\\uD83D\\uDE00\"".getBytes(StandardCharsets.US_ASCII), buf.toByteArray());
+
+            // 4. chronicle.ea=false, feature=true -> explicit true override wins
+            buf.clear();
+            System.setProperty(eaKey, "false");
+            System.setProperty(featKey, "true");
+            new JSONWire(buf).getValueOut().text(EMOJI);
+            assertArrayEquals(new byte[]{'"', (byte) 0xF0, (byte) 0x9F, (byte) 0x98, (byte) 0x80, '"'}, buf.toByteArray());
+        } finally {
+            if (savedEa == null) System.clearProperty(eaKey); else System.setProperty(eaKey, savedEa);
+            if (savedFeat == null) System.clearProperty(featKey); else System.setProperty(featKey, savedFeat);
+            buf.releaseLast();
+        }
+    }
+
+    @Test
     public void validSurrogatePairsEmitLiteral4ByteUtf8AndRoundTrip() {
         String value = "hi " + EMOJI + " " + CJK_EXT_B;
         byte[] expected = ("\"msg\":" + "\"" + value + "\"").getBytes(StandardCharsets.UTF_8);
         assertUtf8RoundTrip("msg", value, expected);
 
-        // Verify exact 4-byte UTF-8 encoding for U+1F600 and U+20000 (not 6-byte CESU-8)
+        // Verify exact 4-byte UTF-8 encoding for U+1F600 and U+20000 (not 6-byte CESU-8) when opted in
         Bytes<?> single = Bytes.allocateElasticOnHeap();
         try {
-            new JSONWire(single).getValueOut().text(EMOJI);
+            new JSONWire(single).literalSupplementaryUtf8(true).getValueOut().text(EMOJI);
             assertArrayEquals(new byte[]{'"', (byte) 0xF0, (byte) 0x9F, (byte) 0x98, (byte) 0x80, '"'},
                     single.toByteArray());
             assertEquals(EMOJI, new JSONWire(single).getValueIn().text());
@@ -54,7 +116,7 @@ public class JsonSupplementaryUtf8Test extends WireTestCommon {
 
         Bytes<?> cjk = Bytes.allocateElasticOnHeap();
         try {
-            new JSONWire(cjk).getValueOut().text(CJK_EXT_B);
+            new JSONWire(cjk).literalSupplementaryUtf8(true).getValueOut().text(CJK_EXT_B);
             assertArrayEquals(new byte[]{'"', (byte) 0xF0, (byte) 0xA0, (byte) 0x80, (byte) 0x80, '"'},
                     cjk.toByteArray());
             assertEquals(CJK_EXT_B, new JSONWire(cjk).getValueIn().text());
@@ -121,13 +183,21 @@ public class JsonSupplementaryUtf8Test extends WireTestCommon {
             sent.label = "ok-" + EMOJI + "-" + CJK_EXT_B;
             sent.count = 7;
             WireType.JSON_ONLY.apply(bytes).getValueOut().marshallable(sent);
-            String rawUtf8 = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
-            assertEquals("{\"label\":\"ok-" + EMOJI + "-" + CJK_EXT_B + "\",\"count\":7}", rawUtf8);
+            String defaultJson = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+            assertEquals("{\"label\":\"ok-\\uD83D\\uDE00-\\uD840\\uDC00\",\"count\":7}", defaultJson);
 
             Payload received = new Payload();
             WireType.JSON_ONLY.apply(bytes).getValueIn().marshallable(received);
             assertEquals(sent.label, received.label);
             assertEquals(sent.count, received.count);
+
+            bytes.clear();
+            ((JSONWire) WireType.JSON_ONLY.apply(bytes)).literalSupplementaryUtf8(true).getValueOut().marshallable(sent);
+            String rawUtf8 = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+            assertEquals("{\"label\":\"ok-" + EMOJI + "-" + CJK_EXT_B + "\",\"count\":7}", rawUtf8);
+            Payload receivedRaw = new Payload();
+            WireType.JSON_ONLY.apply(bytes).getValueIn().marshallable(receivedRaw);
+            assertEquals(sent.label, receivedRaw.label);
         } finally {
             bytes.releaseLast();
         }
