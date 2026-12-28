@@ -110,11 +110,11 @@ class WireObjectOutput implements ObjectOutput {
     }
 
     /**
-     * Writes a 32‑bit integer via {@link ValueOut#uint16(long)}.
+     * Writes a signed 32-bit integer via {@link ValueOut#int32(int)}.
      */
     @Override
     public void writeInt(int v) {
-        wire.getValueOut().uint16(v);
+        wire.getValueOut().int32(v);
     }
 
     /**
