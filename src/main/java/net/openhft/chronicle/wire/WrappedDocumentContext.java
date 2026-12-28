@@ -93,6 +93,11 @@ public abstract class WrappedDocumentContext implements DocumentContext {
     }
 
     @Override
+    public void rollbackIfNotComplete() {
+        dc.rollbackIfNotComplete();
+    }
+
+    @Override
     public void rollbackOnClose() {
         dc.rollbackOnClose();
     }

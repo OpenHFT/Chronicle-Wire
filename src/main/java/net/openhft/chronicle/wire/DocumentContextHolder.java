@@ -72,6 +72,18 @@ public class DocumentContextHolder implements DocumentContext, WriteDocumentCont
     }
 
     @Override
+    public void rollbackOnClose() {
+        if (dc != null)
+            dc.rollbackOnClose();
+    }
+
+    @Override
+    public void rollbackIfNotComplete() {
+        if (dc != null)
+            dc.rollbackIfNotComplete();
+    }
+
+    @Override
     public void reset() {
         DocumentContext documentContext = this.dc;
         if (documentContext != null)

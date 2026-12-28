@@ -333,7 +333,8 @@ public class BinaryWire extends AbstractWire implements Wire {
     }
 
     /**
-     * Begin writing a document context.
+     * Begin writing a document context. Pair each nested call with a close.
+     * The outermost close completes the binary document.
      * See {@link WireOut#writingDocument(boolean)}.
      * Returns a {@link BinaryWriteDocumentContext}.
      */
