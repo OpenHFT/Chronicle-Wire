@@ -20,6 +20,18 @@ We will cover:
 
 Understanding these aspects will help you build more resilient and maintainable applications with Chronicle Wire.
 
+== Reading hexadecimal escapes
+
+In TEXT, field names and quoted values decode hexadecimal escapes. An unquoted value retains its backslashes.
+For example, `path: C:\Users` and a double-quoted path use different escaping rules. In a YAML_ONLY single-quoted value a backslash is literal.
+
+`\x` requires two ASCII hexadecimal digits, `\u` four and `\U` eight. The eight-digit form accepts values through `0010FFFF`.
+A supplementary character produces a UTF-16 pair. A value in the surrogate range produces one UTF-16 code unit, as it does with a four-digit escape.
+These rules also apply to quoted CSV fields. Chronicle's JSON reader accepts the `\x` and `\U` extensions. For interchange with other JSON readers, use standard four-digit JSON escapes.
+
+Earlier versions could return altered text for malformed escapes. The reader now throws `IORuntimeException` with an index in the scalar.
+Check quoted paths and keys containing a literal backslash when upgrading. A literal backslash in a double-quoted value is written as `\\`.
+
 == Common Exceptions in Chronicle Wire and `chronicle-bytes`
 
 While Chronicle Wire itself might throw specific exceptions, many issues manifest as exceptions from the `chronicle-bytes` library it uses for low-level I/O, or as standard Java exceptions.
@@ -162,6 +174,14 @@ A reader treats that value as unwritten space, so `readingDocument()` reports no
 
 Later versions write at least one padding byte in an empty data document. With `writingDocument()`, its header is `00000001`. With `writeDocument()`, its header is `00000004` when `usePadding()` is `true` (the default, because `WireInternal.writeData` pads to a 4-byte boundary after adding the byte) or `00000001` when `usePadding()` is `false`. Both older and newer readers continue past it.
 Data already stored with a `00000000` header is not repaired. If a reader stops early on such data, write the documents again with a newer writer.
+
+=== Unterminated Quoted Strings
+
+* **Symptoms:** `IORuntimeException: Unterminated " quoted string starting at <offset>` (or the same for `'`) when reading TEXT, YAML or JSON.
+* **Cause:** a double- or single-quoted scalar reaches the end of the input without its closing quote (TEXT and JSON also stop at a NUL byte).
+An escaped quote (`\"`) does not close a double-quoted string, so `"abc\"` is also unterminated.
+* **Solutions:** check the producer for truncated or incorrectly escaped output.
+The offset identifies the opening quote. A literal trailing backslash in quoted TEXT must be doubled.
 
 === Class Aliasing and Polymorphism Issues
 
