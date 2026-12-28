@@ -378,6 +378,33 @@ public interface WireIn extends WireCommon, MarshallableIn {
     }
 
     /**
+     * Returns the maximum allowed nested container depth (maps, sequences, and marshallables)
+     * for this reader. Defaults to {@link AbstractWire#DEFAULT_MAX_DEPTH}.
+     * It applies when values are read or copied to another format, but not when bytes are copied
+     * without decoding or a binary value is skipped.
+     *
+     * @return positive container nesting limit
+     */
+    default int maxDepth() {
+        return AbstractWire.DEFAULT_MAX_DEPTH;
+    }
+
+    /**
+     * Sets the maximum allowed nested container depth (maps, sequences, and marshallables)
+     * for this reader.
+     *
+     * @param maxDepth positive container nesting limit
+     * @return this reader
+     * @throws IllegalArgumentException if {@code maxDepth <= 0}
+     */
+    @NotNull
+    default WireIn maxDepth(int maxDepth) {
+        if (maxDepth <= 0)
+            throw new IllegalArgumentException("maxDepth must be > 0, was: " + maxDepth);
+        return this;
+    }
+
+    /**
      * Enumeration representing possible header types that can be read from a WireIn instance.
      */
     enum HeaderType {
