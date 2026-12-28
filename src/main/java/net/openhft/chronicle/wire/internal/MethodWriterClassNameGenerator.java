@@ -10,6 +10,7 @@ import net.openhft.chronicle.wire.WireType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -96,10 +97,11 @@ public class MethodWriterClassNameGenerator {
     /**
      * Converts the supplied text to first capital case. Only the first
      * character remains as-is; the rest is converted to lower case. The input is
-     * expected to contain no underscores as the caller removes them.
+     * expected to contain no underscores as the caller removes them. Lower-casing uses
+     * {@link Locale#ROOT} so the generated class name is ASCII under any default locale.
      */
     @NotNull
     private String toFirstCapCase(@NotNull String name) {
-        return Character.toUpperCase(name.charAt(0)) + name.substring(1).toLowerCase();
+        return Character.toUpperCase(name.charAt(0)) + name.substring(1).toLowerCase(Locale.ROOT);
     }
 }
