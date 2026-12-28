@@ -3053,7 +3053,8 @@ public class TextWire extends YamlWireOut<TextWire> {
         public long int64() {
             consumePadding();
             valueIn.skipType();
-            switch (peekCode()) {
+            final int code = peekCode();
+            switch (code) {
                 case '[':
                 case '{':
                     Jvm.warn().on(getClass(), "Unable to read " + valueIn.objectBestEffort() + " as a long.");
@@ -3062,8 +3063,29 @@ public class TextWire extends YamlWireOut<TextWire> {
 
             long l = getALong();
             checkRewind();
+            if (code != '"' && code != '\'' && code != '$')
+                skipRestOfText();
             consumePadding(1);
             return l;
+        }
+
+        /**
+         * If parsing a number stopped inside some text, such as n/a or 12x, skip the rest of that text.
+         * Otherwise, it would be read as the start of the next field.
+         */
+        void skipRestOfText() {
+            if (bytes.readPosition() == bytes.start())
+                return;
+            int prev = bytes.peekUnsignedByte(bytes.readPosition() - 1);
+            int next = bytes.peekUnsignedByte();
+            if (prev <= ' ' || prev == ',' || next <= ' ' || END_CHARS.get(next))
+                return;
+            while (true) {
+                int ch = bytes.peekUnsignedByte();
+                if (ch < 0 || ch == ',' || ch == '\n' || ch == '\r' || ch == '}' || ch == ']')
+                    return;
+                bytes.readSkip(1);
+            }
         }
 
         /**

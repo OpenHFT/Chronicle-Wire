@@ -479,6 +479,11 @@ public class QueryWire extends TextWire {
      * {@link ValueIn} implementation for query strings.
      */
     class QueryValueIn extends TextValueIn {
+        @Override
+        void skipRestOfText() {
+            // values are separated by an &, not the separators of TextWire
+        }
+
         /** Returns the value text of the current parameter. */
         @Override
         public String text() {
