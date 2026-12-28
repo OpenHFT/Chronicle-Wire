@@ -3634,23 +3634,30 @@ public class BinaryWire extends AbstractWire implements Wire {
             if (length > bytes.readRemaining())
                 throw new BufferUnderflowException();
 
-            int code = readCode();
+            long valueEnd = bytes.readPosition() + length;
+            int code = length == 0 ? -1 : peekCode();
             if (code == U8_ARRAY) {
-                // Read each byte and cast to char to store in StringBuilder
+                readCode();
                 for (long i = 1; i < length; i++)
                     sb.append((char) bytes.readUnsignedByte());
-            } else {
-                // Reset the reading position and store from size-prefixed blobs
-                bytes.readPosition(pos);
-                long limit = bytes.readLimit();
-                bytes.readLimit(pos + 4 + length);
-                try {
-                    sb.append(Wires.fromSizePrefixedBlobs(bytes));
-                } finally {
-                    // Restore the original limit and position after reading
-                    bytes.readLimit(limit);
-                    bytes.readPosition(limit);
+                return;
+            }
+
+            try {
+                BracketType shape = length == 0 ? BracketType.NONE : getBracketTypeFor(code);
+                if (shape == BracketType.MAP || shape == BracketType.SEQ) {
+                    try (ScopedResource<Bytes<Void>> resource = Wires.acquireBytesScoped()) {
+                        Bytes<Void> text = resource.get();
+                        readWithLength(new TextWire(text), length);
+                        // Nested string reads may reuse the caller's thread-local StringBuilder.
+                        sb.setLength(0);
+                        AppendableUtil.parseUtf8(text, sb, true, Maths.toInt32(text.readRemaining()));
+                    }
+                } else {
+                    sb.append(Wires.fromSizePrefixedBlobs(bytes, pos, valueEnd - pos));
                 }
+            } finally {
+                bytes.readPosition(valueEnd);
             }
         }
 
