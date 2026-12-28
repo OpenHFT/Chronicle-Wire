@@ -18,5 +18,10 @@
  * bound process-wide through {@link net.openhft.chronicle.wire.metrics.MetricsBinding};
  * transports (queue binding, capture, exporters) live with their own products - this package
  * has no dependency beyond Wire itself.
+ * <p>
+ * The authoritative registry of every metric the portfolio emits (names, kinds, labels,
+ * cadences) and the cardinality rules are in {@code src/main/docs/metrics-catalogue.adoc};
+ * binding installation, startup-only vs runtime-toggleable integrations and the metrics-queue
+ * topology are in {@code src/main/docs/metrics-integration.adoc}.
  */
 package net.openhft.chronicle.wire.metrics;
