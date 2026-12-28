@@ -5,6 +5,7 @@ package net.openhft.chronicle.wire;
 
 import net.openhft.chronicle.bytes.Byteable;
 import net.openhft.chronicle.bytes.Bytes;
+import net.openhft.chronicle.bytes.BytesIn;
 import net.openhft.chronicle.bytes.BytesStore;
 import net.openhft.chronicle.bytes.BytesUtil;
 import net.openhft.chronicle.bytes.ref.TextBooleanReference;
@@ -348,9 +349,8 @@ public abstract class YamlWireOut<T extends YamlWireOut<T>> extends AbstractWire
         if (cs.length() == 0)
             return Quotes.DOUBLE;
 
-        //! BooleanScalarTypePreservationTest#textAndTypedBooleansRetainTypes shows that bare "true" and "false" Strings become
-        //! Booleans. Quote only these resolver-sensitive spellings; quoting every String would alter established text output.
-        if (StringUtils.isEqual(cs, "true") || StringUtils.isEqual(cs, "false"))
+        // Quote strings which would otherwise resolve to booleans or null.
+        if (StringUtils.isEqual(cs, "true") || StringUtils.isEqual(cs, "false") || isNullLiteral(cs))
             return Quotes.DOUBLE;
 
         // If string starts with special characters or ends with whitespace, use double quoteStyle.
@@ -381,6 +381,28 @@ public abstract class YamlWireOut<T extends YamlWireOut<T>> extends AbstractWire
         if (hasSingleQuote)
             return Quotes.NONE;
         return quoteStyle;
+    }
+
+    static boolean isNullLiteral(@NotNull CharSequence text) {
+        int length = text.length();
+        if (length == 1)
+            return text.charAt(0) == '~';
+        return length == 4 && isNullWord(text.charAt(0), text.charAt(1), text.charAt(2), text.charAt(3));
+    }
+
+    static boolean isNullWord(@NotNull BytesIn<?> in, long position) {
+        int first = in.peekUnsignedByte(position);
+        if (first != 'n' && first != 'N')
+            return false;
+        return isNullWord(first,
+                in.peekUnsignedByte(position + 1),
+                in.peekUnsignedByte(position + 2),
+                in.peekUnsignedByte(position + 3));
+    }
+
+    private static boolean isNullWord(int first, int second, int third, int fourth) {
+        return ((first == 'n' || first == 'N') && second == 'u' && third == 'l' && fourth == 'l')
+                || (first == 'N' && second == 'U' && third == 'L' && fourth == 'L');
     }
 
     /**
@@ -1641,15 +1663,19 @@ public abstract class YamlWireOut<T extends YamlWireOut<T>> extends AbstractWire
          * @throws InvalidMarshallableException If the object cannot be serialized.
          */
         @NotNull
-        public YamlValueOut write(Class<?> expectedType, @NotNull Object objectKey) throws InvalidMarshallableException {
+        public YamlValueOut write(Class<?> expectedType, @Nullable Object objectKey) throws InvalidMarshallableException {
             if (dropDefault) {
                 if (expectedType != String.class)
                     throw new UnsupportedOperationException("todo");
-                eventName = objectKey.toString();
+                eventName = java.util.Objects.requireNonNull(objectKey).toString();
             } else {
                 prependSeparator();
-                writeStartEvent();
-                object(expectedType, objectKey);
+                if (objectKey == null) {
+                    bytes.append("null");
+                } else {
+                    writeStartEvent();
+                    object(expectedType, objectKey);
+                }
                 endEvent();
             }
             return this;
