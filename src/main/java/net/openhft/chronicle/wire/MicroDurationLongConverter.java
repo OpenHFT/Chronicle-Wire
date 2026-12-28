@@ -20,11 +20,12 @@ public class MicroDurationLongConverter implements LongConverter {
      *             format (e.g., "PT20.345S") to be parsed into total
      *             microseconds.
      * @return the parsed duration as a long value in microseconds
+     * @throws java.time.format.DateTimeParseException if the text cannot be represented as a Java duration
+     * @throws IllegalArgumentException if the duration does not fit in a long in microseconds
      */
     @Override
     public long parse(CharSequence text) {
-        final Duration parse = Duration.parse(text);
-        return parse.getSeconds() * 1000_000 + parse.getNano() / 1000;
+        return NanoDurationLongConverter.parseUnits(text, 1000, "microseconds");
     }
 
     /**
