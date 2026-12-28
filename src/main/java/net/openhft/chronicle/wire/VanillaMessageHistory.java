@@ -6,6 +6,7 @@ package net.openhft.chronicle.wire;
 import net.openhft.chronicle.bytes.*;
 import net.openhft.chronicle.bytes.util.BinaryLengthLength;
 import net.openhft.chronicle.core.Jvm;
+import net.openhft.chronicle.core.Maths;
 import net.openhft.chronicle.core.Memory;
 import net.openhft.chronicle.core.OS;
 import net.openhft.chronicle.core.io.IORuntimeException;
@@ -123,30 +124,35 @@ public class VanillaMessageHistory extends SelfDescribingMarshallable implements
             THREAD_LOCAL.set(md);
     }
 
+    private static final ThreadLocal<StagedHistory> STAGED_HISTORY =
+            ThreadLocal.withInitial(StagedHistory::new);
+
     /**
-     * Accepts sources from the input stream and updates the message history.
+     * Accepts sources from the input stream into a staged buffer so capacity
+     * exhaustion fails before mutating the target history.
      *
-     * @param t  The instance of VanillaMessageHistory to update.
+     * @param t  Staged history buffer to populate.
      * @param in The input stream containing source data.
      */
-    private static void acceptSourcesRead(VanillaMessageHistory t, ValueIn in) {
+    private static void acceptSourcesRead(StagedHistory t, ValueIn in) {
         // Read each sequence item from the input stream
         while (in.hasNextSequenceItem()) {
-            // Add the source details (ID and Index) to the message history
+            // Add the source details (ID and Index) to the staged buffer
             t.addSource(in.int32(), in.int64());
         }
     }
 
     /**
-     * Accepts timings from the input stream and updates the message history.
+     * Accepts timings from the input stream into a staged buffer so capacity
+     * exhaustion fails before mutating the target history.
      *
-     * @param t  The instance of VanillaMessageHistory to update.
+     * @param t  Staged history buffer to populate.
      * @param in The input stream containing timing data.
      */
-    private static void acceptTimingsRead(VanillaMessageHistory t, ValueIn in) {
+    private static void acceptTimingsRead(StagedHistory t, ValueIn in) {
         // Read each sequence item from the input stream
         while (in.hasNextSequenceItem()) {
-            // Add the timing detail to the message history
+            // Add the timing detail to the staged buffer
             t.addTiming(in.int64());
         }
     }
@@ -271,23 +277,43 @@ public class VanillaMessageHistory extends SelfDescribingMarshallable implements
      * Deserialises this history from a {@link WireIn}. Binary wires may hold a
      * compact representation starting with {@link BinaryWireCode#HISTORY_MESSAGE}.
      * Structured wires read 'sources' and 'timings' fields. If
-     * {@link #addSourceDetails} is true the caller is appended as another hop.
+     * {@link #addSourceDetails} is true, capacity is reserved for the caller hop
+     * before mutating this instance.
+     *
+     * @throws IllegalStateException if decoded entries plus any automatically appended
+     *                               hop would exceed the fixed array capacity
      */
     @Override
     public void readMarshallable(@NotNull WireIn wire) throws IORuntimeException, InvalidMarshallableException {
+        boolean appendSource = addSourceDetails && wire.parent() instanceof SourceContext;
+        int maxSources = appendSource ? MESSAGE_HISTORY_LENGTH - 1 : MESSAGE_HISTORY_LENGTH;
+        int maxTimings = addSourceDetails ? timingsArray.length - 1 : timingsArray.length;
         Bytes<?> bytes = wire.bytes();
         if (bytes.peekUnsignedByte() == BinaryWireCode.HISTORY_MESSAGE) {
+            long startPos = bytes.readPosition();
             bytes.readSkip(1);
-            if (bytes.canReadDirect(MAX_LENGTH)) {
-                readMarshallableDirect(bytes);
-            } else {
-                readMarshallable0(bytes);
+            try {
+                if (bytes.canReadDirect(MAX_LENGTH)) {
+                    readMarshallableDirect(bytes, maxSources, maxTimings);
+                } else {
+                    readMarshallable0(bytes, maxSources, maxTimings);
+                }
+            } catch (IllegalStateException e) {
+                bytes.readPosition(startPos);
+                throw e;
             }
         } else {
-            sources = 0;
-            wire.read("sources").sequence(this, VanillaMessageHistory::acceptSourcesRead);
-            timings = 0;
-            wire.read("timings").sequence(this, VanillaMessageHistory::acceptTimingsRead);
+            StagedHistory staged = STAGED_HISTORY.get();
+            staged.reset(maxSources, maxTimings);
+            wire.read("sources").sequence(staged, VanillaMessageHistory::acceptSourcesRead);
+            wire.read("timings").sequence(staged, VanillaMessageHistory::acceptTimingsRead);
+            sources = staged.sources;
+            System.arraycopy(staged.sourceIdArray, 0, sourceIdArray, 0, sources);
+            System.arraycopy(staged.sourceIndexArray, 0, sourceIndexArray, 0, sources);
+            timings = staged.timings;
+            System.arraycopy(staged.timingsArray, 0, timingsArray, 0, timings);
+            if (staged.sources > 0)
+                dirty = true;
         }
         if (addSourceDetails) {
             @Nullable Object o = wire.parent();
@@ -319,54 +345,78 @@ public class VanillaMessageHistory extends SelfDescribingMarshallable implements
 
     /**
      * Reads the message history data from the provided bytes input.
+     * Both counts are decoded as unsigned bytes on both the direct and fallback paths.
      *
      * @param bytes Input bytes to read the data from.
+     * @throws IllegalStateException if the decoded source count exceeds {@link #MESSAGE_HISTORY_LENGTH}
      */
     @Override
     public void readMarshallable(@NotNull BytesIn<?> bytes) throws IORuntimeException {
         if (bytes.canReadDirect(MAX_LENGTH)) {
-            readMarshallableDirect(bytes);
+            readMarshallableDirect(bytes, MESSAGE_HISTORY_LENGTH, timingsArray.length);
         } else {
-            readMarshallable0(bytes);
+            readMarshallable0(bytes, MESSAGE_HISTORY_LENGTH, timingsArray.length);
         }
         assert !addSourceDetails : "Bytes marshalling does not yet support addSourceDetails";
     }
 
     /** Optimised binary deserialisation using direct memory access. */
-    private void readMarshallableDirect(@NotNull BytesIn<?> bytes) {
+    private void readMarshallableDirect(@NotNull BytesIn<?> bytes, int maxSources, int maxTimings) {
         long addr = bytes.addressForRead(bytes.readPosition());
         long start = addr;
         Memory memory = OS.memory();
-        sources = memory.readByte(addr++);
-        for (int i = 0; i < sources; i++) {
+        int newSources = checkCount("sources", memory.readByte(addr++) & 0xFF, maxSources);
+        long timingsAddr = addr + (long) newSources * 12L;
+        int newTimings = checkCount("timings", memory.readByte(timingsAddr) & 0xFF, maxTimings);
+        for (int i = 0; i < newSources; i++) {
             sourceIdArray[i] = memory.readInt(addr);
             addr += 4;
         }
-        for (int i = 0; i < sources; i++) {
+        for (int i = 0; i < newSources; i++) {
             sourceIndexArray[i] = memory.readLong(addr);
             addr += 8;
         }
-        timings = memory.readByte(addr++);
-        for (int i = 0; i < timings; i++) {
+        addr++; // skip validated timings count byte
+        for (int i = 0; i < newTimings; i++) {
             timingsArray[i] = memory.readLong(addr);
             addr += 8;
         }
+        sources = newSources;
+        timings = newTimings;
         bytes.readSkip(addr - start);
     }
 
     /** Fallback binary deserialisation when direct memory is unavailable. */
-    private void readMarshallable0(@NotNull BytesIn<?> bytes) {
-        sources = bytes.readUnsignedByte();  // Read the number of sources
+    private void readMarshallable0(@NotNull BytesIn<?> bytes, int maxSources, int maxTimings) {
+        int newSources = checkCount("sources", bytes.readUnsignedByte(), maxSources);
+        StagedHistory staged = STAGED_HISTORY.get();
         // Read source IDs
-        for (int i = 0; i < sources; i++)
-            sourceIdArray[i] = bytes.readInt();
+        for (int i = 0; i < newSources; i++)
+            staged.sourceIdArray[i] = bytes.readInt();
         // Read source indexes
-        for (int i = 0; i < sources; i++)
-            sourceIndexArray[i] = bytes.readLong();
-        timings = bytes.readUnsignedByte();  // Read the number of timings
+        for (int i = 0; i < newSources; i++)
+            staged.sourceIndexArray[i] = bytes.readLong();
+        int newTimings = checkCount("timings", bytes.readUnsignedByte(), maxTimings);
         // Read timing values
-        for (int i = 0; i < timings; i++)
-            timingsArray[i] = bytes.readLong();
+        for (int i = 0; i < newTimings; i++)
+            staged.timingsArray[i] = bytes.readLong();
+        sources = newSources;
+        System.arraycopy(staged.sourceIdArray, 0, sourceIdArray, 0, newSources);
+        System.arraycopy(staged.sourceIndexArray, 0, sourceIndexArray, 0, newSources);
+        timings = newTimings;
+        System.arraycopy(staged.timingsArray, 0, timingsArray, 0, newTimings);
+    }
+
+    private static int checkCount(String field, int count, int max) {
+        if (count > max)
+            throw exceededCapacity(field, count, max);
+        return count;
+    }
+
+    private static IllegalStateException exceededCapacity(String field, int count, int max) {
+        return new IllegalStateException("Have exceeded message history " + field
+                + " capacity: " + count + " exceeds " + max
+                + " (limit " + MESSAGE_HISTORY_LENGTH + " sources, " + (MESSAGE_HISTORY_LENGTH * 2) + " timings)");
     }
 
     /**
@@ -383,6 +433,8 @@ public class VanillaMessageHistory extends SelfDescribingMarshallable implements
 
     /** Optimised binary serialisation using direct memory access. */
     private void writeMarshallableDirect(BytesOut<?> b) {
+        // one more time for this output; throws ArithmeticException like writeMarshallable0
+        byte timingCount = (byte) Maths.toUInt8(timings + 1L);
         long addr = b.addressForWritePosition();
         long start = addr;
         Memory memory = OS.memory();
@@ -395,7 +447,7 @@ public class VanillaMessageHistory extends SelfDescribingMarshallable implements
             memory.writeLong(addr, sourceIndexArray[i]);
             addr += 8;
         }
-        memory.writeByte(addr++, (byte) (timings + 1));
+        memory.writeByte(addr++, timingCount);
         for (int i = 0; i < timings; i++) {
             memory.writeLong(addr, timingsArray[i]);
             addr += 8;
@@ -483,8 +535,12 @@ public class VanillaMessageHistory extends SelfDescribingMarshallable implements
      *
      * @param id    source identifier
      * @param index source index
+     * @throws IllegalStateException if the source capacity is exceeded
      */
     public void addSource(int id, long index) {
+        if (sources >= sourceIdArray.length) {
+            throw new IllegalStateException("Have exceeded message history size: " + this);
+        }
         sourceIdArray[sources] = id;
         sourceIndexArray[sources++] = index;
         dirty = true;  // Mark as modified
@@ -589,5 +645,35 @@ public class VanillaMessageHistory extends SelfDescribingMarshallable implements
     /** Sets whether to use wall-clock time for new timings. */
     public void historyWallClock(boolean historyWallClock) {
         this.historyWallClock = historyWallClock;
+    }
+
+    private static final class StagedHistory {
+        final int[] sourceIdArray = new int[MESSAGE_HISTORY_LENGTH];
+        final long[] sourceIndexArray = new long[MESSAGE_HISTORY_LENGTH];
+        final long[] timingsArray = new long[MESSAGE_HISTORY_LENGTH * 2];
+        int sources;
+        int timings;
+        int maxSources;
+        int maxTimings;
+
+        void reset(int maxSources, int maxTimings) {
+            this.sources = 0;
+            this.timings = 0;
+            this.maxSources = maxSources;
+            this.maxTimings = maxTimings;
+        }
+
+        void addSource(int id, long index) {
+            if (sources >= maxSources)
+                throw exceededCapacity("sources", sources + 1, maxSources);
+            sourceIdArray[sources] = id;
+            sourceIndexArray[sources++] = index;
+        }
+
+        void addTiming(long timing) {
+            if (timings >= maxTimings)
+                throw exceededCapacity("timings", timings + 1, maxTimings);
+            timingsArray[timings++] = timing;
+        }
     }
 }
