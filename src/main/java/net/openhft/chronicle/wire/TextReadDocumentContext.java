@@ -120,6 +120,9 @@ public class TextReadDocumentContext implements ReadDocumentContext {
 
         Wire wire0 = this.wire;
         Bytes<?> bytes = wire0.bytes();
+        // A reset can restore an earlier empty window after a direct value read.
+        if (bytes.readPosition() > readLimit)
+            bytes.readPosition(readLimit);
         bytes.readLimit(readLimit);
 
         if (rollback) {
