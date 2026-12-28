@@ -516,18 +516,21 @@ public class LongValueBitSet extends AbstractCloseable implements Marshallable, 
     }
 
     /**
-     * Returns the index of the first bit that is set to {@code true} that occurs on or after the specified starting index but before the toIndex.
-     * If no such bit exists then {@code -1} is returned.
+     * Finds the first set bit in the inclusive range.
      *
-     * @param fromIndex the index to start checking from
-     * @param toIndex the index to stop checking (exclusive)
-     * @return the index of the next set bit within the specified range, or -1 if no such bit is found
+     * @param fromIndex first index to examine
+     * @param toIndex last index to examine
+     * @return the set bit index, or {@code -1} if the range contains no set bit
+     * @throws IndexOutOfBoundsException if either index is negative
      */
     public int nextSetBit(int fromIndex, int toIndex) {
         throwExceptionIfClosed();
 
         if (fromIndex < 0)
             throw new IndexOutOfBoundsException("fromIndex < 0: " + fromIndex);
+
+        if (toIndex < 0)
+            throw new IndexOutOfBoundsException("toIndex < 0: " + toIndex);
 
         int u = wordIndex(fromIndex);
         if (u >= getWordsInUse())
@@ -538,8 +541,10 @@ public class LongValueBitSet extends AbstractCloseable implements Marshallable, 
 
         // Loop to find the first set bit.
         while (true) {
-            if (word != 0)
-                return Math.toIntExact((u * BITS_PER_WORD) + Long.numberOfTrailingZeros(word));
+            if (word != 0) {
+                int bit = Math.toIntExact(u * BITS_PER_WORD + Long.numberOfTrailingZeros(word));
+                return bit <= toIndex ? bit : -1;
+            }
 
             // Move to the next word.
             if (++u == getWordsInUse())

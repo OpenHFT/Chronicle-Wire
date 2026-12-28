@@ -20,6 +20,7 @@ import java.util.stream.IntStream;
 
 import static net.openhft.chronicle.core.io.Closeable.closeQuietly;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
 @SuppressWarnings("unchecked")
 @RunWith(value = Parameterized.class)
@@ -72,6 +73,33 @@ public class ChronicleBitSetTest extends WireTestCommon {
     protected void preAfter() {
         closeQuietly(closeables);
         super.preAfter();
+    }
+
+    @Test
+    public void rangedSearchHonoursItsInclusiveEnd() {
+        ChronicleBitSet bits = createBitSet(256);
+        bits.set(40);
+        bits.set(64);
+        assertEquals(-1, bits.nextSetBit(0, 10));
+        assertEquals(40, bits.nextSetBit(40, 40));
+        assertEquals(40, bits.nextSetBit(0, 41));
+        assertEquals(64, bits.nextSetBit(41, 64));
+        assertEquals(-1, bits.nextSetBit(41, 63));
+        assertEquals(-1, bits.nextSetBit(64, 63));
+        assertEquals(64, bits.nextSetBit(41, 65));
+        bits.set(200);
+        assertEquals(-1, bits.nextSetBit(65, 199));
+        assertEquals(200, bits.nextSetBit(65, 200));
+        assertEquals(200, bits.nextSetBit(65, Integer.MAX_VALUE));
+        assertEquals(-1, bits.nextSetBit(201, Integer.MAX_VALUE));
+        assertEquals(-1, bits.nextSetBit(256, Integer.MAX_VALUE));
+    }
+
+    @Test
+    public void boundedSearchRejectsEitherNegativeIndex() {
+        ChronicleBitSet bits = createBitSet(128);
+        assertThrows(IndexOutOfBoundsException.class, () -> bits.nextSetBit(-1, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> bits.nextSetBit(0, -1));
     }
 
     // Test nextSetBit() method of ChronicleBitSet
