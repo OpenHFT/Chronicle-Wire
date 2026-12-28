@@ -94,6 +94,8 @@ public class BinaryWriteDocumentContext implements WriteDocumentContext {
             return;
         }
 
+        if (metaDataBit == 0)
+            WireInternal.padEmptyBinaryDocument(wire, position);
         long position1 = bytes.writePosition();
         long length0 = position1 - position - 4;
         if (length0 > Integer.MAX_VALUE && bytes instanceof HexDumpBytes)
