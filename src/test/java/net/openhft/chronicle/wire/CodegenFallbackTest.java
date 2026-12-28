@@ -79,7 +79,18 @@ public class CodegenFallbackTest {
             }
             if (scenario.equals("source"))
                 builder.methodReaderInterceptorReturns(new InvalidSource());
-            boolean fails = scenario.equals("source") || scenario.equals("access");
+            // Zero-opens Java-Runtime-Compiler compiles without --add-exports=jdk.compiler/com.sun.tools.javac.file.
+            if (scenario.equals("access")) {
+                try (MethodReader reader = builder.build(receiver)) {
+                    assertTrue(reader instanceof AbstractGeneratedMethodReader);
+                    wire.writeDocument(false, w -> w.write("event").int32(7));
+                    assertTrue(reader.readOne());
+                    assertEquals(7, receiver.value);
+                }
+                System.out.println("CHECK_PASSED");
+                return;
+            }
+            boolean fails = scenario.equals("source");
             if (fails && strict) {
                 IllegalStateException first = assertThrows(IllegalStateException.class, () -> builder.build(receiver));
                 assertNotNull(first.getCause());
@@ -120,7 +131,9 @@ public class CodegenFallbackTest {
     }
 
     @Test
-    public void missingCompilerAccessRefusesFallback() throws Exception {
+    // Refused, or fell back, while the runtime compiler needed jdk.compiler/com.sun.tools.javac.file exported.
+    // Java-Runtime-Compiler COMP-JAVA25-01 (compiler-zero-opens-defineclass) compiles without it.
+    public void generationWorksWithoutCompilerAccess() throws Exception {
         assumeTrue(javaVersion() >= 17);
         run("access", null, false);
         run("access", "true", false);
