@@ -3386,7 +3386,7 @@ public class WireMarshaller<T> {
                 }
             }
             if (offset >= 0)
-                unsafePutLong(o, offset, i);
+                unsafePutInt(o, offset, (int) i);
             else
                 putInt(o, (int) i);
         }
