@@ -619,6 +619,10 @@ public class JSONWire extends TextWire {
      * @param wire The wire output to which the numeric value should be copied.
      */
     private void copyNumber(WireOut wire) {
+        // the digits are appended as they are read, so write what separates them from the previous value first
+        if (!wire.isBinary() && wire.getValueOut() instanceof YamlWireOut.YamlValueOut)
+            ((YamlWireOut<?>.YamlValueOut) wire.getValueOut()).prependSeparator();
+
         // Move back one position to re-read the first character of the number
         bytes.readSkip(-1);
         long rp = bytes.readPosition();
