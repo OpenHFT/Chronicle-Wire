@@ -101,7 +101,7 @@ public class GenerateJsonSchemaMain {
         String sep = "";
         for (Map.Entry<Class<?>, String> entry : definitions.entrySet()) {
             sb.append(sep);
-            sb.append("\"" + entry.getKey().getSimpleName() + "\": {\n");
+            sb.append(jsonString(entry.getKey().getSimpleName()) + ": {\n");
             sb.append(entry.getValue());
             sb.append("}");
             sep = ",\n";
@@ -110,7 +110,7 @@ public class GenerateJsonSchemaMain {
         sb.append("},\n" +
                 "\"properties\": {\n");
         for (Map.Entry<String, String> entry : events.entrySet()) {
-            sb.append("\"" + entry.getKey() + "\": {\n");
+            sb.append(jsonString(entry.getKey()) + ": {\n");
             sb.append(entry.getValue());
             sb.append("},\n");
         }
@@ -170,7 +170,7 @@ public class GenerateJsonSchemaMain {
         String sep = "\n";
         for (Map.Entry<String, String> entry : properties.entrySet()) {
             sb.append(sep);
-            sb.append("\"").append(entry.getKey()).append("\": {\n");
+            sb.append(jsonString(entry.getKey())).append(": {\n");
             sb.append(entry.getValue());
             sb.append("}");
             sep = ",\n";
@@ -216,14 +216,14 @@ public class GenerateJsonSchemaMain {
         if (!required.isEmpty()) {
             sb.append("\"required\": [\n");
             sb.append(required.stream()
-                    .map(s -> '"' + s + '"')
+                    .map(GenerateJsonSchemaMain::jsonString)
                     .collect(Collectors.joining(",\n")));
             sb.append("\n" +
                     "],\n");
         }
         Comment comment = Jvm.findAnnotation(type, Comment.class);
         if (comment != null)
-            sb.append("\"description\": \"").append(comment.value()).append("\",\n");
+            sb.append("\"description\": ").append(jsonString(comment.value())).append(",\n");
 
         addProperties(properties, sb);
         definitions.put(type, sb.toString());
@@ -284,7 +284,7 @@ public class GenerateJsonSchemaMain {
             generateObjectSchemaFor(pType);
             String alias = aliases.get(pType);
             String key = alias.startsWith("#") ? "$ref" : "type";
-            desc.append("\"" + key + "\": \"" + alias + "\"\n");
+            desc.append("\"" + key + "\": " + jsonString(alias) + "\n");
         }
     }
 
@@ -303,5 +303,44 @@ public class GenerateJsonSchemaMain {
         }
         // Null marks absence and keeps callers branch-light.
         return null;
+    }
+
+    /**
+     * Returns {@code text} as a quoted JSON string literal, escaping the double quote, the backslash
+     * and control characters below 0x20 so that the generated schema remains valid JSON.
+     *
+     * @param text The text to quote.
+     * @return The quoted and escaped JSON string.
+     */
+    private static String jsonString(CharSequence text) {
+        StringBuilder sb = new StringBuilder(text.length() + 2);
+        sb.append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            switch (ch) {
+                case '"':
+                    sb.append("\\\"");
+                    break;
+                case '\\':
+                    sb.append("\\\\");
+                    break;
+                case '\n':
+                    sb.append("\\n");
+                    break;
+                case '\r':
+                    sb.append("\\r");
+                    break;
+                case '\t':
+                    sb.append("\\t");
+                    break;
+                default:
+                    if (ch < ' ')
+                        sb.append(String.format("\\u%04x", (int) ch));
+                    else
+                        sb.append(ch);
+                    break;
+            }
+        }
+        return sb.append('"').toString();
     }
 }
