@@ -4722,6 +4722,24 @@ public class BinaryWire extends AbstractWire implements Wire {
         }
 
         /**
+         * Reads a number for {@link #int8()}, {@link #int16()}, {@link #uint16()} and {@link #int32()}.
+         * The fraction of a floating point value is dropped, as {@link #int64()} does.
+         *
+         * @param code The code of the number, already read.
+         * @return The whole number read.
+         * @throws IllegalStateException if a floating point value is NaN or does not fit in an int.
+         */
+        private long readIntOrFloat(int code) {
+            if (code >> 4 != BinaryWireHighCode.FLOAT)
+                return readInt0(code);
+            final double d = readFloat0(code);
+            final long value = (long) d;
+            if (Double.isNaN(d) || value != (int) value)
+                throw new IllegalStateException("value " + d + " cannot be cast to int without loss of information");
+            return value;
+        }
+
+        /**
          * Reads a text from the wire and attempts to convert it into a double value.
          *
          * @return Parsed double value or NaN if the conversion fails.
@@ -4806,7 +4824,7 @@ public class BinaryWire extends AbstractWire implements Wire {
             }
 
             // Determine if the code represents text or an integer value.
-            final long value = isText(code) ? readTextAsLong(Byte.MIN_VALUE) : readInt0(code);
+            final long value = isText(code) ? readTextAsLong(Byte.MIN_VALUE) : readIntOrFloat(code);
 
             // Ensure the value is within the byte range, otherwise throw an exception.
             if (value > Byte.MAX_VALUE || value < Byte.MIN_VALUE)
@@ -4818,7 +4836,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         public short int16() {
             consumePadding();
             int code = readCode();
-            final long value = isText(code) ? readTextAsLong(Short.MIN_VALUE) : readInt0(code);
+            final long value = isText(code) ? readTextAsLong(Short.MIN_VALUE) : readIntOrFloat(code);
             if (value > Short.MAX_VALUE || value < Short.MIN_VALUE)
                 throw new IllegalStateException();
             return (short) value;
@@ -4829,7 +4847,7 @@ public class BinaryWire extends AbstractWire implements Wire {
             consumePadding();
             int code = readCode();
 
-            final long value = isText(code) ? readTextAsLong(0) : readInt0(code);
+            final long value = isText(code) ? readTextAsLong(0) : readIntOrFloat(code);
 
             if (value > (1L << 32L) || value < 0)
                 throw new IllegalStateException("value " + value + " cannot be cast to an unsigned 16-bit int without loss of information");
@@ -4864,7 +4882,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         public int int32() {
             consumePadding();
             int code = readCode();
-            final long value = isText(code) ? readTextAsLong(Integer.MIN_VALUE) : readInt0(code);
+            final long value = isText(code) ? readTextAsLong(Integer.MIN_VALUE) : readIntOrFloat(code);
 
             if (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE)
                 throw new IllegalStateException("value " + value + " cannot be cast to int without loss of information");
