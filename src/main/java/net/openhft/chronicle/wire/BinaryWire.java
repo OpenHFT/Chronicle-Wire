@@ -1964,13 +1964,17 @@ public class BinaryWire extends AbstractWire implements Wire {
 
                     // Handle padding.
                     case PADDING:
-                        return readText(bytes.readUnsignedByte(), sb);
                     case PADDING32:
-                        // 4-byte padding length + 1-byte trailing value code
-                        if (bytes.readRemaining() < 5)
-                            throw new DecoratedBufferUnderflowException("Requires at least five bytes, readRemaining: " + bytes.readRemaining());
-                        bytes.readSkip(bytes.readUnsignedInt());
-                        return readText(bytes.readUnsignedByte(), sb);
+                        do {
+                            if (code == PADDING32) {
+                                // Four-byte padding length followed by a value code.
+                                if (bytes.readRemaining() < 5)
+                                    throw new DecoratedBufferUnderflowException("Requires at least five bytes, readRemaining: " + bytes.readRemaining());
+                                bytes.readSkip(bytes.readUnsignedInt());
+                            }
+                            code = bytes.readUnsignedByte();
+                        } while (code == PADDING || code == PADDING32);
+                        return readText(code, sb);
                     default:
                         break;
                 }
