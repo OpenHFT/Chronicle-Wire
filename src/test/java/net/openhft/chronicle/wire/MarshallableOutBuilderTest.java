@@ -10,6 +10,7 @@ import net.openhft.chronicle.bytes.Bytes;
 import net.openhft.chronicle.bytes.BytesUtil;
 import net.openhft.chronicle.core.Jvm;
 import net.openhft.chronicle.core.OS;
+import net.openhft.chronicle.wire.internal.HTTPMarshallableOut;
 import net.openhft.chronicle.jlbh.JLBH;
 import net.openhft.chronicle.jlbh.JLBHOptions;
 import net.openhft.chronicle.jlbh.JLBHTask;
@@ -164,6 +165,69 @@ public class MarshallableOutBuilderTest extends net.openhft.chronicle.wire.WireT
             writeMessages(url, WireType.BINARY_LIGHT);
         } finally {
             server.stop(1);
+        }
+    }
+
+    // The JSON body is not form-encoded, so it must not be labelled application/x-www-form-urlencoded,
+    // otherwise a form-decoding server turns '+' into ' ', decodes %xx and splits fields on '&' and '='.
+    @Test
+    public void httpContentTypeIsJson() throws IOException, InterruptedException {
+        InetSocketAddress address = new InetSocketAddress(0);
+        HttpServer server = HttpServer.create(address, 0);
+        int port = server.getAddress().getPort();
+        BlockingQueue<String> queue = new LinkedBlockingQueue<>();
+        BlockingQueue<String> contentTypes = new LinkedBlockingQueue<>();
+        server.createContext("/echo", xchg -> {
+            String contentType = xchg.getRequestHeaders().getFirst("Content-Type");
+            contentTypes.add(contentType == null ? "null" : contentType);
+            new Handler(queue).handle(xchg);
+        });
+        server.start();
+        try {
+            @SuppressWarnings("deprecation")
+            final URL url = new URL("http://localhost:" + port + "/echo");
+            final MarshallableOut out = MarshallableOut.builder(url).get();
+            out.methodWriter(ITop.class)
+                    .mid("a+b&c=d%41")
+                    .next(1)
+                    .echo("e");
+            assertEquals("application/json; charset=UTF-8", contentTypes.poll(1, TimeUnit.SECONDS));
+            assertEquals(
+                    "{\"mid\":\"a+b&c=d%41\",\"next\":1,\"echo\":\"e\"}\n",
+                    queue.poll(1, TimeUnit.SECONDS));
+        } finally {
+            server.stop(1);
+        }
+    }
+
+    @Test
+    public void explicitlySelectedHttpFormatsUseTheirOwnContentType() throws IOException, InterruptedException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        BlockingQueue<String> types = new LinkedBlockingQueue<>();
+        server.createContext("/formats", exchange -> {
+            types.add(exchange.getRequestHeaders().getFirst("Content-Type"));
+            try (InputStream input = exchange.getRequestBody()) {
+                while (input.read() != -1) {
+                    // Drain the request before acknowledging it.
+                }
+            }
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            @SuppressWarnings("deprecation")
+            URL url = new URL("http://127.0.0.1:" + server.getAddress().getPort() + "/formats");
+            for (WireType format : new WireType[]{WireType.YAML_ONLY, WireType.BINARY}) {
+                MarshallableOut out = new HTTPMarshallableOut(MarshallableOut.builder(url), format);
+                try (DocumentContext document = out.writingDocument()) {
+                    document.wire().write("id").int32(1);
+                }
+                assertEquals(format == WireType.BINARY ? "application/octet-stream" : "application/yaml; charset=UTF-8",
+                        types.poll(1, TimeUnit.SECONDS));
+            }
+        } finally {
+            server.stop(0);
         }
     }
 
