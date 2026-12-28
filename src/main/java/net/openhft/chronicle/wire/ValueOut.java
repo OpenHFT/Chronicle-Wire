@@ -759,7 +759,9 @@ public interface ValueOut {
     }
 
     /**
-     * This write value's relative to the first one using 6 digit precision
+     * Writes deltas relative to the first double, rounded to six decimal places by the writer.
+     * A NaN first value uses zero as the baseline for subsequent values.
+     * An infinite first value prevents recovery of later finite values.
      *
      * @param array  to write
      * @param length to write
