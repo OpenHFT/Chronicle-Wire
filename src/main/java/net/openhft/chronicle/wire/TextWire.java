@@ -1198,7 +1198,7 @@ public class TextWire extends YamlWireOut<TextWire> {
     @Override
     public void clear() {
         checkCanResetContextListener();
-        bytes.clear();
+        clearBytesAndObjectInput();
         valueIn.resetState();
         valueOut.resetState();
     }
@@ -1523,7 +1523,7 @@ public class TextWire extends YamlWireOut<TextWire> {
         lineStart = 0;
         valueIn.resetState();
         valueOut.resetState();
-        bytes.clear();
+        clearBytesAndObjectInput();
         advanceOutputContext();
         resetContextListener();
     }

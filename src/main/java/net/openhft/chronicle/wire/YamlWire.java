@@ -1188,7 +1188,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             writeContext.reset();
 
         // Clear the bytes buffer and internal StringBuilder
-        bytes.clear();
+        clearBytesAndObjectInput();
         sb.setLength(0);
 
         // Reset the YAML tokenizer and value states

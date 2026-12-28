@@ -191,7 +191,7 @@ public class RawWire extends AbstractWire implements Wire {
         valueOut.resetState();
         writeContext.reset();
         readContext.reset();
-        bytes.clear();
+        clearBytesAndObjectInput();
         lastSB = null;
         advanceOutputContext();
         resetContextListener();
@@ -344,7 +344,7 @@ public class RawWire extends AbstractWire implements Wire {
     @Override
     public void clear() {
         checkCanResetContextListener();
-        bytes.clear();
+        clearBytesAndObjectInput();
     }
 
     @NotNull

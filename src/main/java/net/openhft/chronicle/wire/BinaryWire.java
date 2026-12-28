@@ -249,7 +249,7 @@ public class BinaryWire extends AbstractWire implements Wire {
         readContext.reset();
         valueIn.resetState();
         valueOut.resetState();
-        bytes.clear();
+        clearBytesAndObjectInput();
         advanceOutputContext();
         resetContextListener();
     }
@@ -318,7 +318,7 @@ public class BinaryWire extends AbstractWire implements Wire {
     @Override
     public void clear() {
         checkCanResetContextListener();
-        bytes.clear();
+        clearBytesAndObjectInput();
         valueIn.resetState();
         valueOut.resetState();
     }

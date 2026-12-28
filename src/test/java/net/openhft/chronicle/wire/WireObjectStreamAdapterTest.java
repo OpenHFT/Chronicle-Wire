@@ -6,6 +6,7 @@ package net.openhft.chronicle.wire;
 import net.openhft.chronicle.bytes.Bytes;
 import org.junit.Test;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -60,16 +61,16 @@ public class WireObjectStreamAdapterTest extends WireTestCommon {
 
         byte[] dest = new byte[5];
         int read = input.read(dest, 1, dest.length - 1);
-        assertEquals(dest.length - 1 - 1, read);
-        assertArrayEquals(new byte[]{9, 8, 7, 6, 0}, dest);
+        assertEquals(dest.length - 1, read);
+        assertArrayEquals(new byte[]{0, 9, 8, 7, 6}, dest);
         assertEquals(0, input.available());
         assertEquals(-1, input.read());
 
         buffer.releaseLast();
     }
 
-    @Test(expected = UnsupportedOperationException.class)
-    public void readFullyIsUnsupported() throws IOException {
+    @Test(expected = EOFException.class)
+    public void readFullyAtEndThrowsEOFException() throws IOException {
         Wire wire = WireType.BINARY.apply(Bytes.allocateElasticOnHeap());
         WireObjectInput input = new WireObjectInput(wire);
         input.readFully(new byte[1], 0, 1);

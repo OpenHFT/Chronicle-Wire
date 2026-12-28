@@ -76,7 +76,7 @@ public abstract class AbstractWire implements Wire, InternalWire {
     private long headerNumber = Long.MIN_VALUE;
     private boolean notCompleteIsNotPresent;
     private ObjectOutput objectOutput;
-    private ObjectInput objectInput;
+    private WireObjectInput objectInput;
     private boolean insideHeader;
     private HeadNumberChecker headNumberChecker;
     private boolean usePadding = DEFAULT_USE_PADDING;
@@ -226,9 +226,22 @@ public abstract class AbstractWire implements Wire, InternalWire {
     @Override
     public void clear() {
         checkCanResetContextListener();
-        bytes.clear();
+        clearBytesAndObjectInput();
         containerDepth = 0;
         headerNumber(Long.MIN_VALUE);
+    }
+
+    final void clearBytesAndObjectInput() {
+        discardPendingObjectInput(this);
+        bytes.clear();
+    }
+
+    static void discardPendingObjectInput(Wire wire) {
+        if (wire instanceof AbstractWire) {
+            WireObjectInput input = ((AbstractWire) wire).objectInput;
+            if (input != null)
+                input.discardPending();
+        }
     }
 
     /**

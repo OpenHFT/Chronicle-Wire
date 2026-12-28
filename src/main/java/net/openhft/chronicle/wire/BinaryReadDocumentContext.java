@@ -207,6 +207,7 @@ public class BinaryReadDocumentContext implements ReadDocumentContext {
      * @param start The new starting position to set.
      */
     public void setStart(long start) {
+        AbstractWire.discardPendingObjectInput(wire);
         this.start = start;
         this.lastStart = start;
     }

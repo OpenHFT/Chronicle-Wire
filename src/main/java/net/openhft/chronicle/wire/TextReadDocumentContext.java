@@ -159,6 +159,7 @@ public class TextReadDocumentContext implements ReadDocumentContext {
 
     @Override
     public void start() {
+        AbstractWire.discardPendingObjectInput(wire);
         wire.getValueIn().resetState();
         Bytes<?> bytes = wire.bytes();
 
