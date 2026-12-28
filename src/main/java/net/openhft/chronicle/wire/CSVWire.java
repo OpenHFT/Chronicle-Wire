@@ -38,7 +38,8 @@ public class CSVWire extends TextWire {
 
     /**
      * Creates a wire backed by the supplied bytes and parses the first line as
-     * the header row.
+     * the header row. Empty bytes have no header, so an empty wire can be created
+     * (for example by {@link WireType#CSV}) and reports no records.
      *
      * @param bytes   underlying bytes containing CSV text
      * @param use8bit {@code true} to read 8-bit characters, otherwise UTF-8
@@ -46,7 +47,7 @@ public class CSVWire extends TextWire {
     @SuppressWarnings("rawtypes")
     public CSVWire(@NotNull Bytes<?> bytes, boolean use8bit) {
         super(bytes, use8bit);
-        while (lineStart == 0) {
+        while (lineStart == 0 && bytes.readRemaining() > 0) {
             long start = bytes.readPosition();
             header.add(valueIn.text());
             if (bytes.readPosition() == start)
@@ -319,7 +320,8 @@ public class CSVWire extends TextWire {
             }
 
             int prev = peekBack();
-            if (END_CHARS.get(prev))
+            // peekBack() returns -1 when nothing precedes the read position
+            if (prev >= 0 && END_CHARS.get(prev))
                 bytes.readSkip(-1);
             return a;
         }
