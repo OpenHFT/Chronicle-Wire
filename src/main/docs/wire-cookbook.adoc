@@ -444,7 +444,7 @@ public class SchemaEvolutionDemo {
 ----
 
 *Discussion:*
-When new code reads old data (V1 data into `VersionedDataV2`), the `newField` in `VersionedDataV2` will be initialized to its Java default value (0 for `int`, `null` for objects, `false` for `boolean`). When old code (expecting `VersionedDataV1`) reads data written by new code (V2 data), it will simply ignore the `newField` it doesn't recognize. This works seamlessly for most self-describing `WireType`s. Using consistent class aliasing (e.g., `Wires.CLASS_ALIASES.addAlias(VersionedDataV2.class, "VersionedData")`) can be important if you rely on type information in the stream (like `!VersionedData`) rather than always specifying the concrete class on deserialisation.
+In this named-field example the V2 reader restores the initial value of the added field when it opens a V1 record. The V1 reader can skip the added named field in a V2 record. When the stream carries a type name such as `!VersionedData`, register the class for that version of the reader with `ClassAliasPool.CLASS_ALIASES.addAlias(VersionedDataV2.class, "VersionedData")`. Check the saved field values when changing readers.
 
 == Working with `DocumentContext`
 

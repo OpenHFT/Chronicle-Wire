@@ -7,7 +7,7 @@ import net.openhft.chronicle.bytes.Bytes;
 import net.openhft.chronicle.wire.converter.SymbolsLongConverter;
 
 /**
- * An identifier that acts as a base 66 string of up to 10 characters, or a nanosecond timestamp for dates from 2019-09-14.
+ * An identifier that acts as a base 66 string of up to 10 characters, or a nanosecond timestamp from 2019-09-13T01:08:00.910795776 UTC.
  * <p>
  * The base 66 encoding support 0-9, A-Z, a-z, period, underscore, tilde and caret. Leading zeros are truncated.
  * <p>

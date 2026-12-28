@@ -13,7 +13,7 @@ Purpose: To provide clear definitions for common terms and concepts used in Chro
 
 [glossaryentry]
 Annotation ::
-In Java, a form of metadata that can be added to code elements (classes, methods, fields). Chronicle Wire uses annotations (e.g., `@LongConversion`, `@NanoTime`, `@FieldNumber`) to declaratively control serialisation behaviour.
+In Java, a form of metadata that can be added to code elements (classes, methods, fields). Chronicle Wire uses annotations (e.g., `@LongConversion`, `@NanoTime`) to declaratively control serialisation behaviour.
 
 [glossaryentry]
 ASCII-7 ::
@@ -65,7 +65,7 @@ The subject of this glossary; a high-performance Java serialisation and deserial
 
 [glossaryentry]
 Class Alias ::
-A mechanism in Chronicle Wire (e.g., via `Wires.CLASS_ALIASES`) to use a short, custom name in the serialised output (especially YAML/JSON) to represent a fully qualified Java class name, making the output cleaner and more resilient to refactoring.
+A mechanism in Chronicle Wire (e.g., via `ClassAliasPool.CLASS_ALIASES`) to use a short, custom name in the serialised output (especially YAML/JSON) to represent a fully qualified Java class name, making the output cleaner and more resilient to refactoring.
 
 [glossaryentry]
 Compactness ::

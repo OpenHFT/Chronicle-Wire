@@ -15,7 +15,8 @@ Chronicle Wire's approach to schema evolution is rooted in its flexible, format-
 
 * **Philosophy:** It generally favors flexibility, particularly with its self-describing formats (like YAML, JSON, and `BINARY_LIGHT`).
 These formats inherently carry metadata (field names or numbers) that allows for a degree of tolerance to schema changes.
-Conversely, highly optimised, non-self-describing formats like `FIELDLESS_BINARY` offer minimal to no schema evolution support by design, prioritising raw speed and compactness.
+Positional formats such as `FIELDLESS_BINARY` rely on preserving the order of existing fields.
+
 * **No Central Schema Registry:** Unlike systems like Apache Avro or Google Protocol Buffers, Chronicle Wire does not typically rely on separately defined schema files (e.g., `.avsc` or `.proto`).
 The Java class definition (often a `Marshallable` object) itself serves as the primary schema definition.
 Evolution is managed by how these class definitions change and how the chosen `WireType` interprets those changes against existing serialised data.
@@ -67,11 +68,9 @@ This mapping is generally case-sensitive but can sometimes be influenced by inte
 * The order of fields in the text document usually does not need to match the order of fields declared in the Java class.
 
 `BINARY_LIGHT` / `BINARY` Formats ::
-* These formats can store either the full field name (more verbose, similar to text but in binary) or, more commonly for efficiency, a numeric field identifier.
-* **Field Numbers:** When field numbers are used (often via the `@FieldNumber` annotation), a compact representation of this number (e.g., stop-bit encoded for small numbers) is written to the wire preceding the field's data.
-This numeric tag uniquely identifies the field.
-* **Field Names:** If full field names are used, they are typically written as length-prefixed UTF-8 strings.
-* Each field entry generally consists of this identifier (name or number), potentially some type information or length indication for the data itself, followed by the serialised field value.
+* The standard binary factories write field names. A separately configured `BinaryWire` can write numeric keys.
+* A `WireKey` can supply an explicit integer through `code()`. The default derives a code from the name. Two names can have the same code. Use `WireKey.checkKeys(keys)` when defining an application-owned set.
+* Wire 2026.11's numbered reader can assign an inserted field to the next expected field. Use named records for evolving schemas, or exchange fixtures with every numbered reader version that will open the data.
 
 ifdef::env-github[[source,mermaid]
 ]
@@ -88,11 +87,11 @@ graph TD
         C -->|FIELDLESS_BINARY /RAW| F[Compact Binary]
 
         D -->|"fieldName: value"| G[Field Names as Keys]
-        E -->|"fieldName + value"| H[Field Numbers or Names]
+        E -->|"fieldName + value"| H[Field Names]
         F -->|"value1, value2, ..."| I[Position-Based, No Names]
 
         G --> J[Order Independent]
-        H --> K[Order Independent]
+        H --> K[Read by Name]
         I --> L[Order Dependent]
     end
 ----
@@ -102,7 +101,8 @@ graph TD
 *Forward compatibility* means that older code (a reader with an older schema version) can process data written by newer code (a writer with a newer schema version that includes additional fields).
 
 Mechanism ::
-* When a Chronicle Wire reader encounters a field name or field number in the input stream that does not exist in its current class definition, it will attempt to skip over that field's data.
+* The reflective named-field reader calls `unexpectedField` for an unknown field. Its default implementation skips the value.
+
 * **Skipping Data in Text Formats:** For YAML/JSON, this involves parsing past the unknown key and its entire associated value (which could be a simple scalar, a list, or a nested object).
 The parser understands the structure to know where the unknown field ends.
 * **Skipping Data in Binary Formats:** The `Wire` implementation must be able to determine the length of the unknown field's data to skip it.
@@ -112,8 +112,7 @@ This is often achieved because:
 The reader reads this length and skips that many bytes.
 ** For `BINARY_LIGHT`, the "type information" written with each field aids in this skipping process.
 
-Impact :: This allows older services to continue functioning even when new fields are introduced by other services, promoting interoperability in evolving distributed systems.
-Performance impact of skipping is generally minimal unless there are very many large unknown fields.
+Test an inserted field and the next known field together. A reader that reaches the next document may still have assigned a value to the wrong field in this one.
 
 === Handling Missing Fields (Backward Compatibility)
 
@@ -121,7 +120,7 @@ Performance impact of skipping is generally minimal unless there are very many l
 
 Primary Mechanism :: A default constructor is used.
 * When there is a default constructor for the Java class, a sample instance is created to define the default value for each field.
-If a field is missing in the input stream, the reader will copy the default value defined in the class.
+An overwrite read restores the declared default of an absent field. In Wire 2026.11, some mutable nested defaults can be shared between DTOs after a read or reset. Verify ownership before modifying such a value.
 
 Secondary Mechanism :: When there is no default constructor.
 * When a Chronicle Wire reader is populating an object and does not find a field in the input stream that _is_ present in its Java class definition, that field in the newly created Java object will retain its standard Java default initialised value:
@@ -132,54 +131,21 @@ Secondary Mechanism :: When there is no default constructor.
 
 // Role of `@DefaultValue` :: The `@DefaultValue` annotation is primarily for documentation or for use by external tools/code generators. Chronicle Wire itself does *not* automatically parse the string in `@DefaultValue` and inject it during deserialisation if a field is missing from the stream. Custom logic in `readMarshallable` or a post-processing step would be needed to implement such behaviour.
 
-*Collections :: If a `List` or `Map` field is defined in the Java class but missing in the input stream, it will be initialised to `null`.
-It is the responsibility of the application logic (e.g., in a constructor or a custom `readMarshallable` method) to initialise it to an empty collection if that's the desired default behaviour.
-+
-[source,java]
-----
-// In readMarshallable or constructor:
-if (this.myList == null) {
-    this.myList = new ArrayList<>();
-}
-----
+Collections :: A missing field can retain an initialised list, including an empty list. An explicit null and an empty sequence are different inputs. For a configuration merge (`overwrite=false`), check the previous value as well as the initialiser.
+Hand-written readers control whether an absent field preserves a previous value. Test a reused object with a present field followed by an absent field.
 
 === Reordering Fields
 
-In self-describing formats (text or binary with field names/numbers), the physical order of fields in the serialised data stream generally does *not* need to match the declaration order in the Java class.
-Deserialisation maps fields based on their identified names or numbers.
-This provides flexibility in how data is written or how classes are refactored.
+Named-field readers can follow the names after a field reordering. A fieldless reader assigns each encoded value to the next field in its own order. Verify numbered-field readers separately before reordering.
 
 === Changing Field Types (The Most Challenging Aspect)
 
 Changing the data type of an existing field is the most complex part of schema evolution and often requires careful planning and potentially custom code.
 Chronicle Wire provides limited automatic coercion.
 
-Scenarios and Wire Behaviour ::
-* **Widening Primitives (e.g., `int` in data, `long` in class):**
-** **Text Formats:** Often handled gracefully, as text "123" can be parsed into an `int` or a `long`.
-** **Binary Formats:** If the binary format stores the `int` as, say, 4 bytes, and the class expects a `long`, the `Wire` implementation *might* promote it (e.g., read 4 bytes, convert to long).
-However, this depends on the specific `WireType` and its internal logic.
-It's safer to assume this needs testing.
-* **Narrowing Primitives (e.g., `long` in data, `int` in class):**
-** **Text Formats:** If the textual representation of the long value fits into an `int`, parsing might succeed.
-If it's out of range for `int`, a `NumberFormatException` or similar parsing error is likely.
-** **Binary Formats:** Reading a `long` (8 bytes) into an `int` (4 bytes) field is problematic.
-Chronicle Wire will likely throw an error or read incorrect data, as it would attempt to read only 4 bytes for the `int` field, leaving the remaining 4 bytes of the long unread or misinterpreting them as the start of the next field.
-Data loss or corruption is highly probable without custom handling.
-* **Changing Numeric Type (e.g., `int` to `double`):**
-** **Text Formats:** "123" can be parsed as an `int` or `double`. `123.45` cannot be parsed as an `int`.
-** **Binary Formats:** `int` and `double` have different binary representations.
-Automatic conversion is unlikely; this would typically lead to errors or misinterpretation.
-* **Changing To/From `String` (e.g., `int` in data, `String` in class):**
-** **Text Formats:** Reading a numeric literal like `123` into a `String` field is usually fine (`"123"`).
-Reading a string like `"abc"` into an `int` field will fail.
-** **Binary Formats:** No automatic conversion.
-The wire expects a binary representation of an `int` versus a binary representation of a string (e.g., length-prefixed UTF-8).
-* **Changing Complex Types (e.g., `OldType` to `NewType`, or `List<OldType>` to `List<NewType>`):**
-** Chronicle Wire will automatically convert between different custom `Marshallable` types, even if they are structurally different.
-This can leave all fields as default if there are no matches.
-** Conversion from scalar to marshallable or vise versa is not automatic.
-For example, reading a `String` into a `List<String>` field will not work without custom logic.
+In a named binary document each value has an encoded type. With Wire 2026.11, an int value of 123 read as a long, a double or the string `"123"`. Reading an in-range long as an int also preserved the following field. Check out-of-range values separately for the accessor in use.
+
+Changing a nested object to a scalar can affect later fields too. A released binary reader asked to read a nested object as text lost the following quantity in the same document. Give the replacement field a distinct name and test the following field in both upgrade directions.
 
 Strategy :: When a field type must change, the safest approach is often to:
 . Introduce a new field with the new type.
@@ -202,11 +168,10 @@ class MyFieldlessData extends SelfDescribingMarshallable {
     // Wire output is just: (binary int for fieldA)(binary long for fieldB)
 }
 ----
-* **Brittleness:** This format is *extremely* intolerant of schema changes:
-** **Order Matters:** Changing the marshaller order of fields breaks deserialisation. `@FieldOrder` can stabilise the order, but the reader and writer must still use the same field order, types, and count.
-** **Type Matters:** Changing a field's type (e.g., `int` to `long`) breaks deserialisation as the number of bytes read/written will mismatch.
-** **Count Matters:** Adding or removing fields breaks deserialisation.
-* **Consequences of Mismatch:** `BufferUnderflowException`, `BufferOverflowException`, reading garbage data, or application-level errors due to incorrect field values.
+* A bounded document can tolerate a new trailing field. In both directions the original reader and writer must agree on the common prefix. A newer reflective reader can supply the initialiser for a missing trailing field.
+* Inserting, removing or reordering a field in the middle shifts the interpretation of the following values. For example, swapping adjacent long fields `bid=100` and `ask=101` gives the new reader `ask=100` and `bid=101`.
+* Values in FIELDLESS_BINARY retain their type codes. An int value of 123 can be read as a long while preserving the following int. Verify the range in use. RawWire has its own positional encoding.
+
 * **Strategies for Versioning with `FIELDLESS_BINARY`:**
 
 Explicit Version Field :: Include a version number as the very first field.
@@ -225,38 +190,33 @@ Separate Data Stores :: Use different Chronicle Queues, Chronicle Maps, or files
 
 Deployment Strategies :: Use blue/green deployments or similar techniques to switch over to new versions of services and their data formats simultaneously.
 
+=== Enum and raw-copy fields
+
+Ordinary named binary DTO enum fields store the constant name. Keep persisted names stable when changing an enum. A newly added constant can still be unfamiliar to an older reader. Check the actual field or collection accessor and the following field with that reader.
+
+A trivially copyable DTO uses the JVM's field layout. Its compact description records field counts by width and does not identify each field or its offset. Test a saved fixture under each supported JVM layout before reusing it after a class or VM configuration change.
+
 [[role_of_annotations_in_schema_evolution]]
-== Role of Annotations in Schema Evolution
+== Stable field and class names
 
-Annotations provide metadata that Chronicle Wire uses to manage schema evolution.
+Keep the wire name when renaming a Java member. For example, a renamed Java field `px` can still use `price` in a named binary record. These methods belong to the application DTO.
 
-=== `@FieldNumber(int value)`
+[source,java]
+----
+public void writeMarshallable(WireOut wire) {
+    wire.write("price").int64(px);
+}
 
-Status :: Road Map
+public void readMarshallable(WireIn wire) {
+    px = wire.read("price").int64();
+}
+----
 
-* **Deep Dive:** When using `BINARY_LIGHT` or `BINARY` wire that supports numbered fields, this annotation assigns a persistent numeric ID to a Java field.
-The wire format will store this number instead of (or sometimes alongside) the textual field name.
-* **Mechanism:** During serialisation, the `WireMarshaller` looks for this annotation.
-If present, it instructs the binary `Wire` implementation to write the specified number as the field tag.
-During deserialisation, the binary `Wire` reads the numeric tag and the `WireMarshaller` uses an internal map (numeric tag -> Java Field object) to find the corresponding field to populate.
-* **Benefit:** This decouples the on-wire field identifier from the Java field's textual name, allowing the Java field to be renamed without breaking binary compatibility.
-The numeric ID remains the contract.
-* **Requirement:** Field numbers must be unique within the scope of the class being serialised.
-
-=== `@DeprecatedWireKey(String[] oldKeys)` (and alternatives like `Wires.FIELD_RENAME_MAP`)
-
-Status :: Road Map
-
-* **Deep Dive:** This addresses field renaming primarily for *text-based* formats (YAML, JSON) or binary formats that store textual field names.
-* **Mechanism (Conceptual for `@DeprecatedWireKey`):** During deserialisation, if the `WireMarshaller` encounters a field name in the input stream that matches one of the `oldKeys` specified in an `@DeprecatedWireKey` annotation on a field, it will map the value to that annotated Java field (which now has a new name).
-* **`Wires.FIELD_RENAME_MAP`:** This static map provides a programmatic way to declare renames: `Wires.FIELD_RENAME_MAP.put(OldClassName.class.getName() + ".oldFieldName", "newFieldName");`.
-The marshaller consults this map.
-* **Benefit:** Allows graceful renaming of fields in Java code while still being able to read older data that uses the previous field names.
-* **Note:** When writing, the *current* Java field name is typically used.
+Use the same persisted key in both directions. For files that already contain two spellings, implement the migration in the reader and test one fixture from each writer. A class alias controls a serialised type name. It does not rename a field.
 
 == Advanced Strategies and Implementation Considerations
 
-For complex schema migrations beyond simple field additions/removals or renames supported by annotations, more advanced strategies are required.
+For complex schema migrations that change field names, types or ordering, more advanced strategies are required.
 
 Custom `readMarshallable` / `writeMarshallable` Implementations::
 ** This is the most powerful way to handle complex schema changes.
@@ -291,7 +251,7 @@ Explicit Version Field ::
 
 `WireParselet` (for Text Formats) ::
 ** A `WireParselet` is a functional interface `(s, v) -> {}` where `s` is a `CharSequence` (the field name/key) and `v` is a `ValueIn`.
-You can provide a `WireParselet` to certain Wire methods (e.g., `wire.read().applyToMarshallable(parselet)`).
+For named events, `WireParser.wireParser(parselet)` installs the parselet as the default handler. Consume the current value before reading the next event.
 ** This allows for completely custom parsing logic for text-based formats.
 You can inspect field names, skip fields, transform values, or build up your object graph manually.
 It's powerful for very complex transformations or when dealing with loosely structured text data.
@@ -304,22 +264,18 @@ Offline Data Migration ::
 . Writes the `NewType` instances to a new data store (new queue, new map, or overwriting).
 ** Chronicle Wire itself provides the tools for the reading (V1) and writing (V2) parts of this process.
 
-Diagnostic Flags (e.g., `Wires.WARN_ON_UNUSED_NOTES`) ::
-** Setting flags like `Wires.WARN_ON_UNUSED_NOTES = true;` can cause Chronicle Wire to log warnings if it encounters fields in the input stream that are not consumed by the reader's class.
-This can help identify unexpected fields or schema discrepancies during development and testing.
-(Check specific flags and their current status in your Wire version).
+Unknown fields ::
+Override `ReadMarshallable.unexpectedField(Object, ValueIn)` to observe an unknown named field during reflective reading. The handler must consume the value, for example with `valueIn.skipValue()`, so the reader can continue.
 
-ClassAlias` and Evolution ::
-** When class names or packages are refactored, `Wires.CLASS_ALIASES.addAlias(NewClass.class, "OldSerializedName")` or `Wires.CLASS_ALIASES.addAlias(NewClass.class, OldClass.class.getName())` allows data serialised with the old class name (if the name was embedded, e.g., in YAML with type retention) to be deserialised into the new class.
-This decouples the on-wire type identifier from the physical Java class name.
+Type aliases ::
+Applications using Wire's default class lookup can register a saved type name with `net.openhft.chronicle.core.pool.ClassAliasPool.CLASS_ALIASES.addAlias(NewClass.class, "OldSerializedName")`. Register aliases before reading the file. Readers with a custom `classLookup` use their configured lookup.
 
 == Best Practices for Evolvable Schemas
 
 Prefer Self-Describing Formats :: For data that is expected to evolve or be long-lived, use self-describing `WireType`s (YAML, JSON, `BINARY_LIGHT`).
 Avoid `FIELDLESS_BINARY` unless the schema is extremely stable and performance is paramount.
 
-Use `@FieldNumber` for Binary Stability :: When using binary formats like `BINARY_LIGHT`, annotate all fields with stable, unique `@FieldNumber`s from the outset.
-This allows Java field names to be refactored without breaking wire compatibility.
+Keep stable field names :: Use the same wire key on both sides of a Java rename. Exercise an older reader with a new writer as well as a new reader with an older writer.
 
 Additive Changes are Easiest :: Adding new, optional fields is generally the safest and easiest type of schema change.
 
@@ -354,10 +310,10 @@ binary input, including configured defaults and reference reuse.
 
 While Chronicle Wire offers considerable flexibility, it's important to understand its limitations regarding automatic schema evolution:
 
-Automatic Complex Type Conversion :: Wire will automatically convert an `long` field to a `Date` field, or an `OldCustomer` object to a `NewCustomer` object with a different structure, without custom code.
-However, it is on a best effort basis, and custom logic is often required for non-trivial transformations.
+Value conversions :: A named binary reader can interpret an epoch-millisecond long as a Date. A tagged object also carries its runtime type, which must be compatible with the target field. Verify the stored value and its successor before adopting a field type change.
+
 No Built-in Data Migration Framework :: Chronicle Wire provides the serialisation tools, but large-scale data migration (transforming existing stored data from one schema to another) is typically an application-level concern requiring custom utilities.
-`FIELDLESS_BINARY` Rigidity:: As emphasized, this format is not designed for evolution.
+Positional records :: Preserve the common prefix and test any trailing extension inside its document boundary.
 
 By understanding these mechanisms, limitations, and best practices, developers can effectively manage schema evolution in applications built with Chronicle Wire, ensuring long-term data compatibility and system maintainability.
 

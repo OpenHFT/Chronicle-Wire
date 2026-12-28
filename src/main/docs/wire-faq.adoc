@@ -103,8 +103,8 @@ It allows you to store a short string (packed into a `long`) efficiently in bina
 What does `@NanoTime` or `@MillisTime` do? ::
 They instruct Chronicle Wire to store a `long` timestamp as a numeric value in binary but format it as a human-readable ISO 8601 date-time string in text formats (YAML, JSON).
 
-What is `@FieldNumber` used for? ::
-In binary formats, `@FieldNumber` allows you to assign a stable numeric identifier to a field. This means you can rename the Java field later without breaking binary compatibility, as long as the field number remains the same.
+How can I retain a field name when I rename a Java member? ::
+In binary formats allows you to assign a stable numeric identifier to a field. This means you can rename the Java field later without breaking binary compatibility, as long as the field number remains the same.
 
 Can I add comments to YAML output? ::
 Yes, the `@Comment` annotation can be used on fields in your `Marshallable` class to add comments that will appear in YAML output.
@@ -128,7 +128,7 @@ Is `FIELDLESS_BINARY` good for schema evolution? ::
 No. `FIELDLESS_BINARY` is extremely brittle to schema changes. The reader and writer must have an identical understanding of the field order, types, and count.
 
 How can I rename a field while maintaining compatibility? ::
-For binary formats, use `@FieldNumber` to provide a stable numeric ID. For text formats, you might need a transition period where both old and new field names are understood by readers, or use a custom deserializer if the change is complex. `Wires.renameOldFieldToNew()` can sometimes help during transitions for text formats.
+Keep the old wire key in the writer and reader. If both spellings are already stored, test a migration reader against fixtures with each spelling.
 
 == Performance
 
@@ -201,5 +201,5 @@ Standard Chronicle Wire object marshalling is primarily designed for tree-like s
 What is `READ_ANY` WireType useful for? ::
 `READ_ANY` attempts to heuristically determine the format of the incoming data (e.g., YAML, JSON, common Binary variants) and deserialize it. It's useful when a consumer needs to be flexible about the format of data it receives.
 
-How does class aliasing work (e.g., `Wires.CLASS_ALIASES.addAlias(...)`)? ::
+How does class aliasing work (e.g., `ClassAliasPool.CLASS_ALIASES.addAlias(...)`)? ::
 Class aliasing allows you to use short names (aliases) in the serialized output (especially text formats like YAML) instead of fully qualified class names. This makes the output cleaner and can help if you refactor class names or packages, as the alias in the data can remain stable.

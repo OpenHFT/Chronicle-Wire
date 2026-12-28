@@ -37,6 +37,9 @@ public interface MarshallableIn {
     /**
      * Provides a {@code DocumentContext} that can be used to read data from a source. The specific
      * source and the means of reading are determined by the concrete implementation.
+     * <p>
+     * Binary wires can insert alignment padding between documents. Read the next
+     * document through this method to account for padding after the payload.
      *
      * @return A {@code DocumentContext} appropriate for reading from the underlying source.
      */
@@ -171,7 +174,8 @@ public interface MarshallableIn {
     /**
      * Constructs a {@code MethodReader} that can interpret and invoke methods based on the messages
      * present in this reader. The constructed reader will interpret each message as a method call and
-     * will use the provided objects to invoke the corresponding methods.
+     * will use the provided objects to invoke the corresponding methods. Later reads may reuse mutable
+     * callback arguments. Copy them before retaining them or passing them to another thread.
      *
      * @param objects Objects that implement the methods serialized to the file. These objects will be
      *                used as the targets for method invocation based on the interpreted messages.
