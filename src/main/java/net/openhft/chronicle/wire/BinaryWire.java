@@ -2999,11 +2999,16 @@ public class BinaryWire extends AbstractWire implements Wire {
 
         /**
          * Selects an int or float encoding for {@code l} depending on whether
-         * it has a fractional part.
+         * it has a fractional part. {@code -0.0f} is written as a float32 so its
+         * sign survives. The integer and fixed-point encodings cannot hold it.
          *
          * @param l The float number to be written.
          */
         void writeNumber(float l) {
+            if (Float.floatToRawIntBits(l) == Integer.MIN_VALUE) {
+                super.float32(l);
+                return;
+            }
             boolean canOnlyBeRepresentedAsFloatingPoint = ((long) l) != l;
             if (canOnlyBeRepresentedAsFloatingPoint) {
                 writeAsFloat(l);
@@ -3014,10 +3019,16 @@ public class BinaryWire extends AbstractWire implements Wire {
 
         /**
          * Writes a double number either as a float or as an integer based on its value.
+         * {@code -0.0} is written as a float32 so its sign survives. The integer and
+         * fixed-point encodings cannot hold it.
          *
          * @param l The double number to be written.
          */
         void writeNumber(double l) {
+            if (Double.doubleToRawLongBits(l) == Long.MIN_VALUE) {
+                super.float32(-0.0f);
+                return;
+            }
             boolean canOnlyBeRepresentedAsFloatingPoint = ((long) l) != l;
             if (canOnlyBeRepresentedAsFloatingPoint) {
                 writeAsFloat(l);
