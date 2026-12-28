@@ -610,23 +610,24 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                 return;
             case MAPPING_START: {
                 if (nested) {
-                    yt.next();
+                    yt.next(Integer.MIN_VALUE);
                     wireValueOut.marshallable(w -> {
                         while (yt.current() == YamlToken.MAPPING_KEY) {
                             copyMappingKey(wire, true);
-                            yt.next();
+                            // Any indentation, so the end of an indented block is seen as well.
+                            yt.next(Integer.MIN_VALUE);
                         }
                     });
                 }
                 break;
             }
             case SEQUENCE_START: {
-                yt.next();
+                yt.next(Integer.MIN_VALUE);
                 YamlWire yw = this;
                 wireValueOut.sequence(w -> {
                     while (yt.current() != YamlToken.SEQUENCE_END) {
                         yw.copyOne(w.wireOut(), true);
-                        yw.yt.next();
+                        yw.yt.next(Integer.MIN_VALUE);
                     }
                 });
                 break;
