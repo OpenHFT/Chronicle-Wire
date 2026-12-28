@@ -2269,7 +2269,7 @@ public class TextWire extends YamlWireOut<TextWire> {
                 case '\'':
                     bytes.readSkip(1);
                     long start = bytes.readPosition();
-                    long value = bytes.parseLong();
+                    long value = parseLong(bytes);
                     long end = bytes.readPosition();
                     if (end <= start || bytes.readUnsignedByte(end - 1) != code)
                         throw new IORuntimeException("Expected closing " + (char) code + " after integer");

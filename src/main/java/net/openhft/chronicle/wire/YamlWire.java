@@ -6,6 +6,7 @@ package net.openhft.chronicle.wire;
 import net.openhft.chronicle.bytes.*;
 import net.openhft.chronicle.bytes.ref.*;
 import net.openhft.chronicle.bytes.util.Compression;
+import net.openhft.chronicle.bytes.util.DecoratedBufferOverflowException;
 import net.openhft.chronicle.core.Jvm;
 import net.openhft.chronicle.core.io.IORuntimeException;
 import net.openhft.chronicle.core.io.InvalidMarshallableException;
@@ -21,6 +22,7 @@ import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
+import java.nio.BufferOverflowException;
 import java.nio.BufferUnderflowException;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -522,6 +524,40 @@ public class YamlWire extends YamlWireOut<YamlWire> {
         return readContext;
     }
 
+    @Override
+    public boolean readBytesFully(@NotNull Bytes<?> using) throws InvalidMarshallableException, BufferOverflowException {
+        if (readContext instanceof TextReadDocumentContext) {
+            valueIn.resetState();
+            while (!bytes.isEmpty() && bytes.peekUnsignedByte() <= ' ')
+                bytes.readSkip(1);
+            while (TextReadDocumentContext.isEndOfMessage(bytes)) {
+                bytes.readSkip(3);
+                while (!bytes.isEmpty() && bytes.peekUnsignedByte() <= ' ')
+                    bytes.readSkip(1);
+            }
+            if (bytes.readRemaining() < 1)
+                return false;
+            long docStart = bytes.readPosition();
+            TextReadDocumentContext.consumeToEndOfMessage(bytes);
+            long docEnd = bytes.readPosition();
+            long length = docEnd - docStart;
+            long space = using.writeRemaining();
+            if (length > space) {
+                bytes.readPosition(docStart);
+                throw new DecoratedBufferOverflowException(
+                        "Document of " + length + " bytes does not fit in writeRemaining " + space);
+            }
+            using.write(bytes, docStart, length);
+            if (TextReadDocumentContext.isEndOfMessage(bytes))
+                bytes.readSkip(3);
+            while (!bytes.isEmpty() && bytes.peekUnsignedByte() <= ' ')
+                bytes.readSkip(1);
+            valueIn.resetState();
+            return true;
+        }
+        return super.readBytesFully(using);
+    }
+
     /**
      * Creates a new instance of {@link TextValueIn}. This method can be overridden
      * by subclasses to provide a custom implementation of TextValueIn.
@@ -636,7 +672,9 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                 break;
             }
             case SEQUENCE_START: {
-                yt.next(Integer.MIN_VALUE);
+                boolean inFlow = yt.isInFlow();
+                int minIndent = inFlow ? YamlTokeniser.NO_INDENT : Integer.MIN_VALUE;
+                yt.next(minIndent);
                 YamlWire yw = this;
                 enterContainer();
                 try {
@@ -644,12 +682,12 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                         while (yt.current() != YamlToken.SEQUENCE_END) {
                             YamlToken tok = yt.current();
                             if (tok == YamlToken.NONE || tok == YamlToken.STREAM_END || tok == YamlToken.DOCUMENT_END) {
-                                if (yw.yt.isInFlow())
+                                if (inFlow)
                                     throw new IORuntimeException("Unclosed YAML sequence");
                                 break;
                             }
                             yw.copyOne(w.wireOut(), true);
-                            yw.yt.next(Integer.MIN_VALUE);
+                            yw.yt.next(minIndent);
                         }
                     });
                 } finally {
