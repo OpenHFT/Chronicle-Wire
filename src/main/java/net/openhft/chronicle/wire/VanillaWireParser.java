@@ -137,7 +137,7 @@ public class VanillaWireParser implements WireParser {
         Jvm.warn().on(getClass(),
                 "Attempt to read method name/id but not at the start of a method, the previous method name was "
                         + lastEventName + "\n" + wireIn.bytes().toHexString(start, 1024));
-        if (lastStart < start && lastStart + 1024 >= start)
+        if (lastStart < start && start - lastStart <= 1024)
             Jvm.warn().on(getClass(),
                     "The previous message was\n" + wireIn.bytes().toHexString(lastStart, start - lastStart));
     }
