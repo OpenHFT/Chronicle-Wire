@@ -9,8 +9,11 @@ import net.openhft.chronicle.core.io.IORuntimeException;
 import net.openhft.chronicle.core.io.InvalidMarshallableException;
 import net.openhft.chronicle.wire.*;
 
+import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -22,10 +25,13 @@ import java.nio.file.StandardCopyOption;
  * of options and configurations set during instantiation.
  * The class is designed to handle output operations to a file represented by a URL and manages
  * the lifecycle of the associated Wire data structure.
+ * <p>
+ * The path of the URL is percent-decoded before use, so a URL such as the one returned by
+ * {@code new File("/tmp/my dir/out.yaml").toURI().toURL()} writes to {@code /tmp/my dir/out.yaml}.
  */
 public class FileMarshallableOut implements MarshallableOut {
 
-    private final URL url; // The URL pointing to the file being written to
+    private final String path; // The decoded file system path the URL names
     private final FMOOptions options = new FMOOptions(); // Options for controlling file output behavior
     private Wire wire; // The underlying Wire data structure managing the data
 
@@ -43,7 +49,6 @@ public class FileMarshallableOut implements MarshallableOut {
                 return;
 
             // Determine the file path based on append option
-            final String path = url.getPath();
             final String path0 = options.append ? path : (path + ".tmp");
             try (FileOutputStream out = new FileOutputStream(path0, options.append)) {
                 final Bytes<byte[]> bytes = Jvm.uncheckedCast(wire.bytes());
@@ -73,11 +78,12 @@ public class FileMarshallableOut implements MarshallableOut {
      * @throws InvalidMarshallableException if invalid input is encountered during instantiation
      */
     public FileMarshallableOut(MarshallableOutBuilder builder, WireType wireType) throws InvalidMarshallableException {
-        this.url = builder.url();
+        final URL url = builder.url();
         assert url.getProtocol().equals("file"); // Ensure the protocol is "file"
-        String path = url.getPath();
+        String path = decodedPath(url);
         if (path == null || path.isEmpty() || path.contains(".."))
             throw new IllegalArgumentException("Invalid file path: " + path);
+        this.path = path;
 
         // If there's a query in the URL, parse and set the options
         final String query = url.getQuery();
@@ -88,6 +94,24 @@ public class FileMarshallableOut implements MarshallableOut {
 
         // Initialize the wire with appropriate memory allocation
         this.wire = wireType.apply(Bytes.allocateElasticOnHeap());
+    }
+
+    /**
+     * Returns the file system path named by a file URL, with percent-encoded characters decoded.
+     * Relative file URLs and raw paths that are not valid URIs retain their original spelling.
+     */
+    private static String decodedPath(URL url) {
+        final String rawPath = url.getPath();
+        if (rawPath == null || rawPath.isEmpty())
+            return rawPath;
+        try {
+            final String decoded = url.toURI().getPath();
+            if (decoded == null || decoded.isEmpty())
+                return rawPath;
+            return new File(new URI("file", null, decoded, null)).getPath();
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            return rawPath;
+        }
     }
 
     @Override
