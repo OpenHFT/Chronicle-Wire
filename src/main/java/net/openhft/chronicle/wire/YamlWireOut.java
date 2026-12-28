@@ -377,9 +377,10 @@ public abstract class YamlWireOut<T extends YamlWireOut<T>> extends AbstractWire
             }
         }
 
-        // If only single quoteStyle are found, no quoteStyle are needed.
+        // Text with both kinds of quote has to be escaped, otherwise it is read up to a quote.
+        // When TEXT skips a value it steps over a leading $, and a quote after that would start a quoted value.
         if (hasSingleQuote)
-            return Quotes.NONE;
+            return quoteStyle == Quotes.SINGLE || cs.charAt(0) == '$' ? Quotes.DOUBLE : Quotes.NONE;
         return quoteStyle;
     }
 
