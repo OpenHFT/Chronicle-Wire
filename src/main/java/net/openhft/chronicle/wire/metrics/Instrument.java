@@ -45,7 +45,7 @@ public abstract class Instrument implements AutoCloseable {
      * reusing the instrument's DTO. Called by {@link MetricsRegistry#flush(MetricsOut, long, long)}.
      *
      * @param out        the destination
-     * @param eventTime  the snapshot time, in ServicesTimestampLongConverter units
+     * @param eventTime  the snapshot time, in nanoseconds since the epoch
      * @param intervalNs the aggregation window ending at {@code eventTime}, in nanoseconds
      */
     abstract void flushTo(MetricsOut out, long eventTime, long intervalNs);

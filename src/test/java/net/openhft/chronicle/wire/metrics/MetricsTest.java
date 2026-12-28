@@ -246,6 +246,7 @@ public class MetricsTest extends WireTestCommon {
                 registry.counter("chronicle_test_dedup_total", null));
 
         assertSame(registry.gauge("chronicle_test_dedup_lag"), registry.gauge("chronicle_test_dedup_lag"));
+        registry.gauge("chronicle_test_dedup_lag").set(1.0);
         assertSame(registry.latency("chronicle_test_dedup_ns"), registry.latency("chronicle_test_dedup_ns"));
 
         CounterInstrument fluent = registry.counter("chronicle_test_fluent_total")

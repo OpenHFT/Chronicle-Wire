@@ -249,7 +249,7 @@ public class MetricsRegistry implements AutoCloseable {
      * {@linkplain #close() closed}.
      *
      * @param out        the destination
-     * @param eventTime  the snapshot time, in ServicesTimestampLongConverter units
+     * @param eventTime  the snapshot time, in nanoseconds since the epoch
      * @param intervalNs the aggregation window ending at {@code eventTime}, in nanoseconds
      */
     public void flush(MetricsOut out, long eventTime, long intervalNs) {

@@ -13,7 +13,8 @@ public class GaugeInstrument extends Instrument {
     private final GaugeMetric metric;
 
     // Last-writer-wins publication for concurrent record/flush paths.
-    private volatile double value;
+    // NaN marks an unset/cleared gauge so no fake zero is emitted before observation.
+    private volatile double value = Double.NaN;
 
     GaugeInstrument(String source, String name) {
         metric = new GaugeMetric().source(source).name(name);
@@ -58,7 +59,25 @@ public class GaugeInstrument extends Instrument {
     }
 
     /**
-     * Returns the latest reading.
+     * Returns whether this gauge currently holds an observed value.
+     *
+     * @return {@code true} if {@link #set(double)} has been called with a non-{@code NaN}
+     *         value since creation or the last {@link #clear()}
+     */
+    public boolean isSet() {
+        return !Double.isNaN(value);
+    }
+
+    /**
+     * Clears this gauge back to its unset state so subsequent flushes omit it rather than
+     * emitting a stale reading or a fake zero.
+     */
+    public void clear() {
+        this.value = Double.NaN;
+    }
+
+    /**
+     * Returns the latest reading, or {@link Double#NaN} if unset.
      *
      * @return the value
      */
@@ -68,7 +87,9 @@ public class GaugeInstrument extends Instrument {
 
     @Override
     void flushTo(MetricsOut out, long eventTime, long intervalNs) {
-        out.gaugeMetric(metric.value(value).eventTime(eventTime).intervalNs(intervalNs));
+        double v = value;
+        if (!Double.isNaN(v))
+            out.gaugeMetric(metric.value(v).eventTime(eventTime).intervalNs(intervalNs));
     }
 
     @Override
