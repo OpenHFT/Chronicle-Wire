@@ -118,7 +118,7 @@ What does `@NanoTime` or `@MillisTime` do? ::
 They instruct Chronicle Wire to store a `long` timestamp as a numeric value in binary but format it as a human-readable ISO 8601 date-time string in text formats (YAML, JSON).
 
 How can I retain a field name when I rename a Java member? ::
-In binary formats allows you to assign a stable numeric identifier to a field. This means you can rename the Java field later without breaking binary compatibility, as long as the field number remains the same.
+Keep writing and reading the original wire name in `writeMarshallable` and `readMarshallable`. The link:wire-schema-evolution.adoc[Schema Evolution Guide] has an example.
 
 Can I add comments to YAML output? ::
 Yes, the `@Comment` annotation can be used on fields in your `Marshallable` class to add comments that will appear in YAML output.
