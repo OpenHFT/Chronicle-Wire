@@ -1208,6 +1208,11 @@ public class YamlWire extends YamlWireOut<YamlWire> {
      * Implementation of the ValueIn interface for reading text-based values from YamlWire.
      */
     class TextValueIn implements ValueIn {
+        /** Set when a binary value was read as text. The current token then already belongs to what follows it. */
+        private boolean movedPastValue;
+        /** Set when the last value read was a binary tag with nothing after it. */
+        private boolean emptyBinary;
+
         @Override
         public ClassLookup classLookup() {
             return YamlWire.this.classLookup();
@@ -1225,7 +1230,8 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             if (isNull())
                 return null;
             @Nullable CharSequence cs = textTo0(acquireStringBuilder());
-            yt.next();
+            if (!movedPastValue)
+                yt.next();
             return cs == null ? null : WireInternal.INTERNER.intern(cs);
         }
 
@@ -1236,7 +1242,8 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             if (isNull())
                 return null;
             @Nullable CharSequence cs = textTo0(targetBuffer);
-            yt.next();
+            if (!movedPastValue)
+                yt.next();
             if (cs == null)
                 return null;
             if (cs != targetBuffer) {
@@ -1285,13 +1292,25 @@ public class YamlWire extends YamlWireOut<YamlWire> {
             } else if (current == YamlToken.ANCHOR) {
                 String alias = yt.text();
                 yt.next();
-                Object o = Wires.object0(this, using, clazz, bestEffort);
+                Object o = object0(using, clazz, bestEffort);
                 // Overwriting of anchor values is permitted
                 anchorValues.put(alias, o);
                 return (E) o;
             }
 
-            return Wires.object0(this, using, clazz, bestEffort);
+            return object0(using, clazz, bestEffort);
+        }
+
+        private <E> E object0(@Nullable E using, @Nullable Class<? extends E> clazz, boolean bestEffort) throws InvalidMarshallableException {
+            emptyBinary = false;
+            try {
+                return Wires.object0(this, using, clazz, bestEffort);
+            } catch (ClassCastException | ClassNotFoundRuntimeException e) {
+                // an empty value which does not suit the type of a field leaves that field at its default
+                if (emptyBinary)
+                    throw new UnsupportedOperationException("Cannot read an empty !!binary as " + clazz, e);
+                throw e;
+            }
         }
 
         /** Accept the single-element shorthand only for elements that can represent a mapping. */
@@ -1338,6 +1357,11 @@ public class YamlWire extends YamlWireOut<YamlWire> {
          */
         @Nullable
         StringBuilder textTo0(@NotNull StringBuilder destinationBuilder) {
+            // the same value can be read again, e.g. to report that it could not be converted
+            if (movedPastValue && yt.current() == YamlToken.MAPPING_KEY)
+                return destinationBuilder;
+            movedPastValue = false;
+            emptyBinary = false;
             consumePadding(); // consume any padding
 
             // if the current token is a sequence entry, move to the next token
@@ -1395,6 +1419,7 @@ public class YamlWire extends YamlWireOut<YamlWire> {
                     if (yt.isText(BINARY_TAG)) {
                         yt.next();
                         final byte[] arr = (byte[]) decodeBinary(byte[].class);
+                        movedPastValue = true;
                         for (byte b : arr) {
                             destinationBuilder.append((char) b);
                         }
@@ -2591,6 +2616,28 @@ public class YamlWire extends YamlWireOut<YamlWire> {
         }
 
         /**
+         * An empty byte[] is written as a tag with no text after it, so the current token can already belong to
+         * whatever follows the value. That token must be left for the caller.
+         *
+         * @return true if there is no value at the current position.
+         */
+        private boolean isValueMissing() {
+            switch (yt.current()) {
+                case MAPPING_KEY:
+                case MAPPING_END:
+                case SEQUENCE_ENTRY:
+                case SEQUENCE_END:
+                case DIRECTIVES_END:
+                case DOCUMENT_END:
+                case STREAM_END:
+                case NONE:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /**
          * Decodes a Base64 encoded binary string from the YAML stream.
          * This method first reads the object from the YAML as a String,
          * then decodes the Base64 representation, and lastly tries to
@@ -2601,7 +2648,10 @@ public class YamlWire extends YamlWireOut<YamlWire> {
          * @throws InvalidMarshallableException If there's an error during the deserialization.
          */
         private Object decodeBinary(Class<?> type) throws InvalidMarshallableException {
-            Object o = objectWithInferredType(null, SerializationStrategies.ANY_SCALAR, String.class);
+            consumePadding();
+            final boolean empty = isValueMissing();
+            Object o = empty ? null : objectWithInferredType(null, SerializationStrategies.ANY_SCALAR, String.class);
+            emptyBinary = empty;
             byte[] decoded = Base64.getDecoder().decode(o == null ? "" : o.toString().replaceAll("\\s", ""));
 
             // Check if the desired type matches a BytesStore or is left unspecified
