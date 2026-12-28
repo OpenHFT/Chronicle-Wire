@@ -32,7 +32,10 @@ public final class CharFieldInfo extends UnsafeFieldInfo {
     @Override
     public char getChar(Object object) {
         try {
-            return UnsafeMemory.unsafeGetChar(object, getOffset());
+            long offset = getOffset();
+            if (offset < 0)
+                return super.getChar(object);
+            return UnsafeMemory.unsafeGetChar(object, offset);
         } catch (@NotNull NoSuchFieldException e) {
             Jvm.debug().on(CharFieldInfo.class, e);
             return Character.MAX_VALUE;
@@ -42,7 +45,12 @@ public final class CharFieldInfo extends UnsafeFieldInfo {
     @Override
     public void set(Object object, char value) throws IllegalArgumentException {
         try {
-            UnsafeMemory.unsafePutChar(object, getOffset(), value);
+            long offset = getOffset();
+            if (offset < 0) {
+                super.set(object, value);
+                return;
+            }
+            UnsafeMemory.unsafePutChar(object, offset, value);
         } catch (@NotNull NoSuchFieldException e) {
             throw new IllegalArgumentException(e);
         }

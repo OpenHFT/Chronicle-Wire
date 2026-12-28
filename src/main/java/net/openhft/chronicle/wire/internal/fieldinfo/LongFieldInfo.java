@@ -32,7 +32,10 @@ public final class LongFieldInfo extends UnsafeFieldInfo {
     @Override
     public long getLong(Object object) {
         try {
-            return UnsafeMemory.unsafeGetLong(object, getOffset());
+            long offset = getOffset();
+            if (offset < 0)
+                return super.getLong(object);
+            return UnsafeMemory.unsafeGetLong(object, offset);
         } catch (@NotNull NoSuchFieldException e) {
             Jvm.debug().on(LongFieldInfo.class, e);
             return Long.MIN_VALUE;
@@ -42,7 +45,12 @@ public final class LongFieldInfo extends UnsafeFieldInfo {
     @Override
     public void set(Object object, long value) throws IllegalArgumentException {
         try {
-            UnsafeMemory.unsafePutLong(object, getOffset(), value);
+            long offset = getOffset();
+            if (offset < 0) {
+                super.set(object, value);
+                return;
+            }
+            UnsafeMemory.unsafePutLong(object, offset, value);
         } catch (@NotNull NoSuchFieldException e) {
             throw new IllegalArgumentException(e);
         }

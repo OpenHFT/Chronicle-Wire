@@ -14,6 +14,8 @@ import java.lang.reflect.Field;
 class UnsafeFieldInfo extends VanillaFieldInfo {
     // Offset value to indicate that it hasn't been set yet.
     private static final long UNSET_OFFSET = Long.MAX_VALUE;
+    // Offset value indicating Unsafe.objectFieldOffset is denied (e.g. Java 25 --sun-misc-unsafe-memory-access=deny).
+    private static final long DENIED_OFFSET = -1L;
 
     // Offset in memory where the value for this field can be found.
     private transient long offset = UNSET_OFFSET;
@@ -33,14 +35,19 @@ class UnsafeFieldInfo extends VanillaFieldInfo {
     /**
      * Retrieves the memory offset where the value for this field is stored.
      * If the offset hasn't been retrieved before, it leverages unsafe operations
-     * to get it and then caches the result.
+     * to get it and then caches the result. Returns a negative value when
+     * {@code Unsafe.objectFieldOffset} is denied so subclasses fall back to reflection.
      *
-     * @return The memory offset for this field.
+     * @return The memory offset for this field, or {@code -1L} if denied.
      * @throws NoSuchFieldException if there's a field access issue.
      */
     protected long getOffset() throws NoSuchFieldException {
         if (this.offset == UNSET_OFFSET) {
-            offset = UnsafeMemory.unsafeObjectFieldOffset(getField());
+            try {
+                offset = UnsafeMemory.unsafeObjectFieldOffset(getField());
+            } catch (UnsupportedOperationException e) {
+                offset = DENIED_OFFSET;
+            }
         }
         return this.offset;
     }

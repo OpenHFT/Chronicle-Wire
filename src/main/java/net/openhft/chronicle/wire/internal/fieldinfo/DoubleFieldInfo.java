@@ -32,7 +32,10 @@ public final class DoubleFieldInfo extends UnsafeFieldInfo {
     @Override
     public double getDouble(Object object) {
         try {
-            return UnsafeMemory.unsafeGetDouble(object, getOffset());
+            long offset = getOffset();
+            if (offset < 0)
+                return super.getDouble(object);
+            return UnsafeMemory.unsafeGetDouble(object, offset);
         } catch (@NotNull NoSuchFieldException e) {
             Jvm.debug().on(DoubleFieldInfo.class, e);
             return Double.NaN;
@@ -42,7 +45,12 @@ public final class DoubleFieldInfo extends UnsafeFieldInfo {
     @Override
     public void set(Object object, double value) throws IllegalArgumentException {
         try {
-            UnsafeMemory.unsafePutDouble(object, getOffset(), value);
+            long offset = getOffset();
+            if (offset < 0) {
+                super.set(object, value);
+                return;
+            }
+            UnsafeMemory.unsafePutDouble(object, offset, value);
         } catch (@NotNull NoSuchFieldException e) {
             throw new IllegalArgumentException(e);
         }

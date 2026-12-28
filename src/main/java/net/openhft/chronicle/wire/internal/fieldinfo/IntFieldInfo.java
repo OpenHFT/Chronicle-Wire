@@ -32,7 +32,10 @@ public final class IntFieldInfo extends UnsafeFieldInfo {
     @Override
     public int getInt(Object object) {
         try {
-            return UnsafeMemory.unsafeGetInt(object, getOffset());
+            long offset = getOffset();
+            if (offset < 0)
+                return super.getInt(object);
+            return UnsafeMemory.unsafeGetInt(object, offset);
         } catch (@NotNull NoSuchFieldException e) {
             Jvm.debug().on(IntFieldInfo.class, e);
             return Integer.MIN_VALUE;
@@ -42,7 +45,12 @@ public final class IntFieldInfo extends UnsafeFieldInfo {
     @Override
     public void set(Object object, int value) throws IllegalArgumentException {
         try {
-            UnsafeMemory.unsafePutInt(object, getOffset(), value);
+            long offset = getOffset();
+            if (offset < 0) {
+                super.set(object, value);
+                return;
+            }
+            UnsafeMemory.unsafePutInt(object, offset, value);
         } catch (@NotNull NoSuchFieldException e) {
             throw new IllegalArgumentException(e);
         }

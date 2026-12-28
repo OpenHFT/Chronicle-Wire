@@ -35,7 +35,10 @@ public final class ObjectFieldInfo extends UnsafeFieldInfo {
     @Override
     public @Nullable Object get(Object object) {
         try {
-            return UnsafeMemory.unsafeGetObject(object, getOffset());
+            long offset = getOffset();
+            if (offset < 0)
+                return super.get(object);
+            return UnsafeMemory.unsafeGetObject(object, offset);
         } catch (@NotNull NoSuchFieldException e) {
             Jvm.debug().on(ObjectFieldInfo.class, e);
             return null;
@@ -44,9 +47,14 @@ public final class ObjectFieldInfo extends UnsafeFieldInfo {
 
     @Override
     public void set(Object object, Object value) throws IllegalArgumentException {
-        Object value2 = ObjectUtils.convertTo(type, value);
         try {
-            UnsafeMemory.unsafePutObject(object, getOffset(), value2);
+            long offset = getOffset();
+            if (offset < 0) {
+                super.set(object, value);
+                return;
+            }
+            Object value2 = ObjectUtils.convertTo(type, value);
+            UnsafeMemory.unsafePutObject(object, offset, value2);
         } catch (@NotNull NoSuchFieldException e) {
             throw new IllegalArgumentException(e);
         }

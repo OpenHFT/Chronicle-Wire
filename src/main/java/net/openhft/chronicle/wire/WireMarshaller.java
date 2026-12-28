@@ -8,7 +8,6 @@ import net.openhft.chronicle.bytes.HexDumpBytesDescription;
 import net.openhft.chronicle.core.Jvm;
 import net.openhft.chronicle.core.Maths;
 import net.openhft.chronicle.core.OS;
-import net.openhft.chronicle.core.UnsafeMemory;
 import net.openhft.chronicle.core.io.*;
 import net.openhft.chronicle.core.scoped.ScopedResource;
 import net.openhft.chronicle.core.util.CoreDynamicEnum;
@@ -902,7 +901,7 @@ public class WireMarshaller<T> {
          * @return The long value of the field.
          */
         protected long getLong(Object o) {
-            return unsafeGetLong(o, offset);
+            return getLongField(o);
         }
 
         /**
@@ -946,7 +945,7 @@ public class WireMarshaller<T> {
          * @param i The value to set.
          */
         protected void setLong(Object o, long i) {
-            unsafePutLong(o, offset, i);
+            putLongField(o, i);
         }
 
         /**
@@ -1021,7 +1020,7 @@ public class WireMarshaller<T> {
         FieldAccess(@NotNull Field field, Boolean isLeaf) {
             this.field = field;
 
-            offset = unsafeObjectFieldOffset(field);
+            offset = safeObjectFieldOffset(field);
             key = field::getName;
             this.isLeaf = isLeaf;
             try {
@@ -1029,6 +1028,104 @@ public class WireMarshaller<T> {
             } catch (NullPointerException ignore) {
 
             }
+        }
+
+        private static long safeObjectFieldOffset(@NotNull Field field) {
+            try {
+                return unsafeObjectFieldOffset(field);
+            } catch (UnsupportedOperationException e) {
+                return -1L;
+            }
+        }
+
+        final <V> V getObjectField(Object o) {
+            if (offset >= 0) return unsafeGetObject(o, offset);
+            try { return (V) field.get(o); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final void putObjectField(Object o, Object value) {
+            if (offset >= 0) { unsafePutObject(o, offset, value); return; }
+            try { field.set(o, value); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final boolean getBooleanField(Object o) {
+            if (offset >= 0) return unsafeGetBoolean(o, offset);
+            try { return field.getBoolean(o); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final void putBooleanField(Object o, boolean value) {
+            if (offset >= 0) { unsafePutBoolean(o, offset, value); return; }
+            try { field.setBoolean(o, value); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final byte getByteField(Object o) {
+            if (offset >= 0) return unsafeGetByte(o, offset);
+            try { return field.getByte(o); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final void putByteField(Object o, byte value) {
+            if (offset >= 0) { unsafePutByte(o, offset, value); return; }
+            try { field.setByte(o, value); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final short getShortField(Object o) {
+            if (offset >= 0) return unsafeGetShort(o, offset);
+            try { return field.getShort(o); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final void putShortField(Object o, short value) {
+            if (offset >= 0) { unsafePutShort(o, offset, value); return; }
+            try { field.setShort(o, value); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final char getCharField(Object o) {
+            if (offset >= 0) return unsafeGetChar(o, offset);
+            try { return field.getChar(o); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final void putCharField(Object o, char value) {
+            if (offset >= 0) { unsafePutChar(o, offset, value); return; }
+            try { field.setChar(o, value); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final int getIntField(Object o) {
+            if (offset >= 0) return unsafeGetInt(o, offset);
+            try { return field.getInt(o); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final void putIntField(Object o, int value) {
+            if (offset >= 0) { unsafePutInt(o, offset, value); return; }
+            try { field.setInt(o, value); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final float getFloatField(Object o) {
+            if (offset >= 0) return unsafeGetFloat(o, offset);
+            try { return field.getFloat(o); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final void putFloatField(Object o, float value) {
+            if (offset >= 0) { unsafePutFloat(o, offset, value); return; }
+            try { field.setFloat(o, value); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final long getLongField(Object o) {
+            if (offset >= 0) return unsafeGetLong(o, offset);
+            try { return field.getLong(o); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final void putLongField(Object o, long value) {
+            if (offset >= 0) { unsafePutLong(o, offset, value); return; }
+            try { field.setLong(o, value); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final double getDoubleField(Object o) {
+            if (offset >= 0) return unsafeGetDouble(o, offset);
+            try { return field.getDouble(o); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
+
+        final void putDoubleField(Object o, double value) {
+            if (offset >= 0) { unsafePutDouble(o, offset, value); return; }
+            try { field.setDouble(o, value); } catch (IllegalAccessException e) { throw new AssertionError(e); }
         }
 
         // ... (code continues)
@@ -1287,7 +1384,7 @@ public class WireMarshaller<T> {
             ObjectUtils.requireNonNull(from);
             ObjectUtils.requireNonNull(to);
 
-            unsafePutObject(to, offset, unsafeGetObject(from, offset));
+            putObjectField(to, getObjectField(from));
         }
 
         /**
@@ -1657,7 +1754,7 @@ public class WireMarshaller<T> {
 
         @Override
         protected void setDefaultValue(Object defaultObject, Object o) throws IllegalAccessException {
-            Object existingValue = unsafeGetObject(o, offset);
+            Object existingValue = getObjectField(o);
 
             if (existingValue == defaultValue)
                 return;
@@ -1688,17 +1785,17 @@ public class WireMarshaller<T> {
 
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, Object previous) {
-            write.text(UnsafeMemory.<String>unsafeGetObject(o, offset));
+            write.text(this.<String>getObjectField(o));
         }
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
-            unsafePutObject(o, offset, read.text());
+            putObjectField(o, read.text());
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeUtf8(unsafeGetObject(o, offset));
+            bytes.writeUtf8(getObjectField(o));
         }
     }
 
@@ -1717,28 +1814,28 @@ public class WireMarshaller<T> {
 
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, Object previous) {
-            @NotNull CharSequence cs = unsafeGetObject(o, offset);
+            @NotNull CharSequence cs = getObjectField(o);
             write.text(cs);
         }
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
-            StringBuilder sb = unsafeGetObject(o, offset);
+            StringBuilder sb = getObjectField(o);
             if (sb == null || sharesDefault(o, sb)) {
                 sb = new StringBuilder();
-                unsafePutObject(o, offset, sb);
+                putObjectField(o, sb);
             }
             if (read.textTo(sb) == null)
-                unsafePutObject(o, offset, null);
+                putObjectField(o, null);
         }
 
         private boolean sharesDefault(Object owner, StringBuilder value) {
-            return defaultOwner != null && owner != defaultOwner && value == unsafeGetObject(defaultOwner, offset);
+            return defaultOwner != null && owner != defaultOwner && value == getObjectField(defaultOwner);
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeUtf8((CharSequence) unsafeGetObject(o, offset));
+            bytes.writeUtf8((CharSequence) getObjectField(o));
         }
 
         @Override
@@ -1748,16 +1845,16 @@ public class WireMarshaller<T> {
 
         @Override
         protected void copy(Object from, Object to) {
-            final StringBuilder fromSequence = unsafeGetObject(from, offset);
-            StringBuilder toSequence = unsafeGetObject(to, offset);
+            final StringBuilder fromSequence = getObjectField(from);
+            StringBuilder toSequence = getObjectField(to);
             if (from == to)
                 return;
             if (fromSequence == null) {
-                unsafePutObject(to, offset, null);
+                putObjectField(to, null);
                 return;
             }
             if (toSequence == null || sharesDefault(to, toSequence)) {
-                unsafePutObject(to, offset, new StringBuilder(fromSequence));
+                putObjectField(to, new StringBuilder(fromSequence));
                 return;
             }
             if (toSequence == fromSequence)
@@ -1793,12 +1890,12 @@ public class WireMarshaller<T> {
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
             if (read instanceof JSONWire.JSONValueIn && ((JSONWire.JSONValueIn) read).isNull()) {
-                unsafePutObject(o, offset, null);
+                putObjectField(o, null);
                 return;
             }
-            @NotNull Bytes<?> bytes = unsafeGetObject(o, offset);
+            @NotNull Bytes<?> bytes = getObjectField(o);
             if (bytes == null)
-                unsafePutObject(o, offset, bytes = Bytes.allocateElasticOnHeap(128));
+                putObjectField(o, bytes = Bytes.allocateElasticOnHeap(128));
             if (read instanceof JSONWire.JSONValueIn) {
                 final byte[] binary = ((JSONWire.JSONValueIn) read).readBinaryWrapper();
                 if (binary != null) {
@@ -1817,7 +1914,7 @@ public class WireMarshaller<T> {
                 }
             }
             if (read.textTo(bytes) == null)
-                unsafePutObject(o, offset, null);
+                putObjectField(o, null);
             else
                 bytes.singleThreadedCheckReset();
         }
@@ -1847,18 +1944,18 @@ public class WireMarshaller<T> {
 
         @Override
         protected void copy(Object from, Object to) {
-            Bytes<?> fromBytes = unsafeGetObject(from, offset);
-            Bytes<?> toBytes = unsafeGetObject(to, offset);
+            Bytes<?> fromBytes = getObjectField(from);
+            Bytes<?> toBytes = getObjectField(to);
             if (fromBytes == toBytes)
                 return;
 
             if (fromBytes == null) {
-                unsafePutObject(to, offset, null);
+                putObjectField(to, null);
                 return;
 
             } else if (toBytes == null) {
                 toBytes = Bytes.allocateElasticOnHeap();
-                unsafePutObject(to, offset, toBytes);
+                putObjectField(to, toBytes);
             }
             toBytes.clear();
             toBytes.write(fromBytes);
@@ -2789,27 +2886,27 @@ public class WireMarshaller<T> {
 
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, Object previous) {
-            write.bool(unsafeGetBoolean(o, offset));
+            write.bool(getBooleanField(o));
         }
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
-            unsafePutBoolean(o, offset, read.bool());
+            putBooleanField(o, read.bool());
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeBoolean(unsafeGetBoolean(o, offset));
+            bytes.writeBoolean(getBooleanField(o));
         }
 
         @Override
         protected boolean sameValue(Object o, Object o2) {
-            return unsafeGetBoolean(o, offset) == unsafeGetBoolean(o2, offset);
+            return getBooleanField(o) == getBooleanField(o2);
         }
 
         @Override
         protected void copy(Object from, Object to) {
-            unsafePutBoolean(to, offset, unsafeGetBoolean(from, offset));
+            putBooleanField(to, getBooleanField(from));
         }
     }
 
@@ -2827,27 +2924,27 @@ public class WireMarshaller<T> {
 
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, Object previous) {
-            write.int8(unsafeGetByte(o, offset));
+            write.int8(getByteField(o));
         }
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
-            unsafePutByte(o, offset, read.int8());
+            putByteField(o, read.int8());
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeByte(unsafeGetByte(o, offset));
+            bytes.writeByte(getByteField(o));
         }
 
         @Override
         protected boolean sameValue(Object o, Object o2) {
-            return unsafeGetByte(o, offset) == unsafeGetByte(o2, offset);
+            return getByteField(o) == getByteField(o2);
         }
 
         @Override
         protected void copy(Object from, Object to) {
-            unsafePutByte(to, offset, unsafeGetByte(from, offset));
+            putByteField(to, getByteField(from));
         }
     }
 
@@ -2865,27 +2962,27 @@ public class WireMarshaller<T> {
 
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, Object previous) {
-            write.int16(unsafeGetShort(o, offset));
+            write.int16(getShortField(o));
         }
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
-            unsafePutShort(o, offset, read.int16());
+            putShortField(o, read.int16());
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeShort(unsafeGetShort(o, offset));
+            bytes.writeShort(getShortField(o));
         }
 
         @Override
         protected boolean sameValue(Object o, Object o2) {
-            return unsafeGetShort(o, offset) == unsafeGetShort(o2, offset);
+            return getShortField(o) == getShortField(o2);
         }
 
         @Override
         protected void copy(Object from, Object to) {
-            unsafePutShort(to, offset, unsafeGetShort(from, offset));
+            putShortField(to, getShortField(from));
         }
     }
 
@@ -2909,7 +3006,7 @@ public class WireMarshaller<T> {
 
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, Object previous) {
-            char c = unsafeGetChar(o, offset);
+            char c = getCharField(o);
             if (c == (char) 0xFFFF) {
                 write.nu11();
             } else {
@@ -2930,22 +3027,22 @@ public class WireMarshaller<T> {
                 else
                     return;
             }
-            unsafePutChar(o, offset, text.charAt(0));
+            putCharField(o, text.charAt(0));
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeUnsignedShort(unsafeGetChar(o, offset));
+            bytes.writeUnsignedShort(getCharField(o));
         }
 
         @Override
         protected boolean sameValue(Object o, Object o2) {
-            return unsafeGetChar(o, offset) == unsafeGetChar(o2, offset);
+            return getCharField(o) == getCharField(o2);
         }
 
         @Override
         protected void copy(Object from, Object to) {
-            unsafePutChar(to, offset, unsafeGetChar(from, offset));
+            putCharField(to, getCharField(from));
         }
     }
 
@@ -2964,30 +3061,30 @@ public class WireMarshaller<T> {
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, @Nullable Object previous) {
             if (previous == null)
-                write.int32(unsafeGetInt(o, offset));
+                write.int32(getIntField(o));
             else
-                write.int32(unsafeGetInt(o, offset), unsafeGetInt(previous, offset));
+                write.int32(getIntField(o), getIntField(previous));
         }
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
-            int i = overwrite ? read.int32() : read.int32(unsafeGetInt(o, offset));
-            unsafePutInt(o, offset, i);
+            int i = overwrite ? read.int32() : read.int32(getIntField(o));
+            putIntField(o, i);
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeInt(unsafeGetInt(o, offset));
+            bytes.writeInt(getIntField(o));
         }
 
         @Override
         protected boolean sameValue(Object o, Object o2) {
-            return unsafeGetInt(o, offset) == unsafeGetInt(o2, offset);
+            return getIntField(o) == getIntField(o2);
         }
 
         @Override
         protected void copy(Object from, Object to) {
-            unsafePutInt(to, offset, unsafeGetInt(from, offset));
+            putIntField(to, getIntField(from));
         }
     }
 
@@ -3006,12 +3103,12 @@ public class WireMarshaller<T> {
 
         @Override
         protected int getInt(Object o) {
-            return unsafeGetByte(o, offset) & 0xFF;
+            return getByteField(o) & 0xFF;
         }
 
         @Override
         protected void putInt(Object o, int i) {
-            unsafePutByte(o, offset, (byte) i);
+            putByteField(o, (byte) i);
         }
     }
 
@@ -3030,12 +3127,12 @@ public class WireMarshaller<T> {
 
         @Override
         protected int getInt(Object o) {
-            return unsafeGetShort(o, offset) & 0xFFFF;
+            return getShortField(o) & 0xFFFF;
         }
 
         @Override
         protected void putInt(Object o, int i) {
-            unsafePutShort(o, offset, (short) i);
+            putShortField(o, (short) i);
         }
     }
 
@@ -3074,7 +3171,7 @@ public class WireMarshaller<T> {
          */
         @Override
         protected long getLong(Object o) {
-            return unsafeGetByte(o, offset) & 0xFFL;
+            return getByteField(o) & 0xFFL;
         }
 
         /**
@@ -3085,7 +3182,7 @@ public class WireMarshaller<T> {
          */
         @Override
         protected void setLong(Object o, long i) {
-            unsafePutByte(o, offset, (byte) i);
+            putByteField(o, (byte) i);
         }
     }
 
@@ -3124,7 +3221,7 @@ public class WireMarshaller<T> {
          */
         @Override
         protected long getLong(Object o) {
-            return unsafeGetShort(o, offset) & 0xFFFFL;
+            return getShortField(o) & 0xFFFFL;
         }
 
         /**
@@ -3135,7 +3232,7 @@ public class WireMarshaller<T> {
          */
         @Override
         protected void setLong(Object o, long i) {
-            unsafePutShort(o, offset, (short) i);
+            putShortField(o, (short) i);
         }
     }
 
@@ -3174,7 +3271,7 @@ public class WireMarshaller<T> {
          */
         @Override
         protected long getLong(Object o) {
-            return unsafeGetChar(o, offset);
+            return getCharField(o);
         }
 
         /**
@@ -3185,7 +3282,7 @@ public class WireMarshaller<T> {
          */
         @Override
         protected void setLong(Object o, long i) {
-            unsafePutChar(o, offset, (char) i);
+            putCharField(o, (char) i);
         }
     }
 
@@ -3224,7 +3321,7 @@ public class WireMarshaller<T> {
          */
         @Override
         protected long getLong(Object o) {
-            return unsafeGetInt(o, offset) & 0xFFFF_FFFFL;
+            return getIntField(o) & 0xFFFF_FFFFL;
         }
 
         /**
@@ -3235,7 +3332,7 @@ public class WireMarshaller<T> {
          */
         @Override
         protected void setLong(Object o, long i) {
-            unsafePutInt(o, offset, (int) i);
+            putIntField(o, (int) i);
         }
     }
 
@@ -3272,7 +3369,7 @@ public class WireMarshaller<T> {
          * @return  The retrieved integer value
          */
         protected int getInt(Object o) {
-            return unsafeGetInt(o, offset);
+            return getIntField(o);
         }
 
         @Override
@@ -3288,7 +3385,10 @@ public class WireMarshaller<T> {
                     i = converter.parse(sb);
                 }
             }
-            unsafePutLong(o, offset, i);
+            if (offset >= 0)
+                unsafePutLong(o, offset, i);
+            else
+                putInt(o, (int) i);
         }
 
         /**
@@ -3298,7 +3398,7 @@ public class WireMarshaller<T> {
          * @param i The integer value to set
          */
         protected void putInt(Object o, int i) {
-            unsafePutInt(o, offset, i);
+            putIntField(o, i);
         }
 
         @Override
@@ -3335,30 +3435,30 @@ public class WireMarshaller<T> {
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, @Nullable Object previous) {
             if (previous == null)
-                write.float32(unsafeGetFloat(o, offset));
+                write.float32(getFloatField(o));
             else
-                write.float32(unsafeGetFloat(o, offset), unsafeGetFloat(previous, offset));
+                write.float32(getFloatField(o), getFloatField(previous));
         }
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
-            final float v = overwrite ? read.float32() : read.float32(unsafeGetFloat(o, offset));
-            unsafePutFloat(o, offset, v);
+            final float v = overwrite ? read.float32() : read.float32(getFloatField(o));
+            putFloatField(o, v);
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeFloat(unsafeGetFloat(o, offset));
+            bytes.writeFloat(getFloatField(o));
         }
 
         @Override
         protected boolean sameValue(Object o, Object o2) {
-            return Maths.same(unsafeGetFloat(o, offset), unsafeGetFloat(o2, offset));
+            return Maths.same(getFloatField(o), getFloatField(o2));
         }
 
         @Override
         protected void copy(Object from, Object to) {
-            unsafePutFloat(to, offset, unsafeGetFloat(from, offset));
+            putFloatField(to, getFloatField(from));
         }
     }
 
@@ -3376,30 +3476,30 @@ public class WireMarshaller<T> {
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, @Nullable Object previous) {
             if (previous == null)
-                write.int64(unsafeGetLong(o, offset));
+                write.int64(getLongField(o));
             else
-                write.int64(unsafeGetLong(o, offset), unsafeGetLong(previous, offset));
+                write.int64(getLongField(o), getLongField(previous));
         }
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
-            long i = overwrite ? read.int64() : read.int64(unsafeGetLong(o, offset));
-            unsafePutLong(o, offset, i);
+            long i = overwrite ? read.int64() : read.int64(getLongField(o));
+            putLongField(o, i);
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeLong(unsafeGetLong(o, offset));
+            bytes.writeLong(getLongField(o));
         }
 
         @Override
         protected boolean sameValue(Object o, Object o2) {
-            return unsafeGetLong(o, offset) == unsafeGetLong(o2, offset);
+            return getLongField(o) == getLongField(o2);
         }
 
         @Override
         protected void copy(Object from, Object to) {
-            unsafePutLong(to, offset, unsafeGetLong(from, offset));
+            putLongField(to, getLongField(from));
         }
     }
 
@@ -3417,30 +3517,30 @@ public class WireMarshaller<T> {
         @Override
         protected void getValue(Object o, @NotNull ValueOut write, @Nullable Object previous) {
             if (previous == null)
-                write.float64(unsafeGetDouble(o, offset));
+                write.float64(getDoubleField(o));
             else
-                write.float64(unsafeGetDouble(o, offset), unsafeGetDouble(previous, offset));
+                write.float64(getDoubleField(o), getDoubleField(previous));
         }
 
         @Override
         protected void setValue(Object o, @NotNull ValueIn read, boolean overwrite) {
-            final double v = overwrite ? read.float64() : read.float64(unsafeGetDouble(o, offset));
-            unsafePutDouble(o, offset, v);
+            final double v = overwrite ? read.float64() : read.float64(getDoubleField(o));
+            putDoubleField(o, v);
         }
 
         @Override
         public void getAsBytes(Object o, @NotNull Bytes<?> bytes) {
-            bytes.writeDouble(unsafeGetDouble(o, offset));
+            bytes.writeDouble(getDoubleField(o));
         }
 
         @Override
         protected boolean sameValue(Object o, Object o2) {
-            return Maths.same(unsafeGetDouble(o, offset), unsafeGetDouble(o2, offset));
+            return Maths.same(getDoubleField(o), getDoubleField(o2));
         }
 
         @Override
         protected void copy(Object from, Object to) {
-            unsafePutDouble(to, offset, unsafeGetDouble(from, offset));
+            putDoubleField(to, getDoubleField(from));
         }
     }
 }
